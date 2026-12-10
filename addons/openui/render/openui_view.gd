@@ -137,6 +137,11 @@ func _on_frame_changed(frame: Model.Result) -> void:
 
 
 func _process(_delta: float) -> void:
+	flush_pending_render()
+
+
+## Mounts the latest partial frame without finalizing the response or starting its tools.
+func flush_pending_render() -> void:
 	if _pending_frame != null:
 		var frame := _pending_frame
 		_clear_pending_frame()

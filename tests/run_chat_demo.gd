@@ -74,8 +74,23 @@ func _run() -> void:
 	_check(is_equal_approx(bar.value + bar.page, bar.max_value),
 		"Transcript resumes following when the reader returns to the bottom")
 
-	print("OpenUI offline chat demo: %d/9 passed" % _passed)
-	quit(0 if _passed == 9 else 1)
+	_chat._shortcut_inventory.pressed.emit()
+	var partial := _chat._active
+	partial.animate = false
+	partial.push('root = TextContent("Partial inventory")')
+	_chat._stop.pressed.emit()
+	_check(_chat._active == null and _chat._retry_button.visible and _chat._timer.is_stopped()
+		and partial.control_for("root") is RichTextLabel and not partial.runtime.frame.final,
+		"Stop preserves partial stream content and makes Retry available")
+	_chat._retry_button.pressed.emit()
+	_check(_chat._active == partial and not _chat._retry_button.visible and _chat._views.size() == 5,
+		"Retry reuses the existing answer")
+	await _complete_replay()
+	_check(_ready_view(partial) and partial.control_for("supplies") is Table
+		and not _chat._retry_button.visible, "Retry completes the original request")
+
+	print("OpenUI offline chat demo: %d/12 passed" % _passed)
+	quit(0 if _passed == 12 else 1)
 
 
 func _complete_replay() -> void:

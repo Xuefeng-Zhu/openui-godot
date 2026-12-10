@@ -26,6 +26,7 @@ const NOTES_REQUEST := "Review field notes"
 @onready var _composer: LineEdit = %Composer
 @onready var _send: Button = %Send
 @onready var _stop: Button = %Stop
+@onready var _retry_button: Button = %Retry
 @onready var _shortcut_inventory: Button = %ShowInventory
 @onready var _shortcut_briefing: Button = %ShowBriefing
 @onready var _shortcut_notes: Button = %ShowNotes
@@ -34,6 +35,9 @@ var _data := RelayData.new()
 var _messages: Array[Dictionary] = []
 var _views: Array[View] = []
 var _active: View
+var _retry_view: View
+var _replay_key := ""
+var _error_label: Label
 var _diagnostics: Array[Dictionary] = []
 var _replays: Dictionary = {}
 var _chunks := PackedStringArray()
@@ -66,6 +70,7 @@ func _ready() -> void:
 	_composer.text_submitted.connect(_submit)
 	_send.pressed.connect(func() -> void: _submit(_composer.text))
 	_stop.pressed.connect(_cancel)
+	_retry_button.pressed.connect(_retry)
 	_timer.timeout.connect(_tick)
 	_client.completed.connect(_finish)
 	_client.failed.connect(func(message: String, _code: int) -> void: _fail(message))
@@ -126,26 +131,48 @@ func _submit(text: String) -> void:
 func _ask(message: String, event: Dictionary = {}) -> void:
 	if _active != null or message.strip_edges().is_empty():
 		return
+	if _live and _retry_view != null:
+		_messages.pop_back()
 	_following = true
 	_add_user_message(message)
 	_active = _add_answer()
+	_retry_view = null
+	_error_label = null
+	if _live:
+		_messages.append({"role": "user", "content": _message_for_model(message, event)})
+	else:
+		_replay_key = _select_replay(message, event)
+	_start_answer()
+
+
+func _start_answer() -> void:
 	_status.text = "Streaming response…"
 	_update_send(_composer.text)
 	_schedule_scroll()
 	if _live:
-		var content := _message_for_model(message, event)
-		_messages.append({"role": "user", "content": content})
 		var code := _client.start(_messages, _active, {"max_tokens": 850})
 		if code != OK:
 			_fail("Could not start the request (%s)." % error_string(code))
 	else:
-		var replay := _select_replay(message, event)
-		_chunks = PackedStringArray(_replays.get(replay, []))
+		_chunks = PackedStringArray(_replays.get(_replay_key, []))
 		_offset = 0
 		if _chunks.is_empty():
 			_fail("This replay could not be loaded.")
 			return
+		_active.begin_response()
 		_timer.start()
+
+
+func _retry() -> void:
+	if _active != null or _retry_view == null:
+		return
+	_active = _retry_view
+	_retry_view = null
+	if is_instance_valid(_error_label):
+		_error_label.hide()
+		_error_label.queue_free()
+		_error_label = null
+	_start_answer()
 
 
 func _add_user_message(message: String) -> void:
@@ -228,19 +255,22 @@ func _tick() -> void:
 
 func _finish(text: String) -> void:
 	_diagnostics = _active.runtime.frame.errors
-	if _live:
-		_messages.append({"role": "assistant", "content": text})
 	var status := _mode_label()
 	if _active.runtime.frame.root == null:
 		_show_error("The response did not contain a rendered UI.")
+		_retry_view = _active
 		status = "Response incomplete"
-	elif not _diagnostics.is_empty():
-		status = "%d OpenUI diagnostics" % _diagnostics.size()
+	else:
+		if _live:
+			_messages.append({"role": "assistant", "content": text})
+		if not _diagnostics.is_empty():
+			status = "%d OpenUI diagnostics" % _diagnostics.size()
 	_set_idle(status)
 
 
 func _fail(message: String) -> void:
 	_show_error(message)
+	_retry_view = _active
 	_set_idle("Request failed")
 
 
@@ -250,6 +280,7 @@ func _show_error(message: String) -> void:
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	label.theme_type_variation = &"ChatMuted"
 	_transcript.add_child(label)
+	_error_label = label
 
 
 func _cancel() -> void:
@@ -257,10 +288,12 @@ func _cancel() -> void:
 		_client.cancel()
 	else:
 		_timer.stop()
+		_active.flush_pending_render()
 		_stopped()
 
 
 func _stopped() -> void:
+	_retry_view = _active
 	_set_idle("Stream stopped")
 
 
@@ -276,6 +309,7 @@ func _update_send(text: String) -> void:
 	_composer.editable = not busy
 	_send.disabled = busy or text.strip_edges().is_empty()
 	_stop.visible = busy
+	_retry_button.visible = not busy and _retry_view != null
 	for button: Button in [_shortcut_inventory, _shortcut_briefing, _shortcut_notes]:
 		button.disabled = busy
 

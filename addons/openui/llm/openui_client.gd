@@ -18,6 +18,8 @@ signal delta(text: String)
 signal completed(text: String)
 ## A transport failure has status 0. HTTP and stream failures include the response status.
 signal failed(message: String, status: int)
+## A failed stream can be retried by calling start() again with the same request.
+signal retry_available
 signal cancelled
 
 var base_url := OPENAI
@@ -109,9 +111,10 @@ func start(messages: Array[Dictionary], view: View = null, options: Dictionary =
 	return OK
 
 
+## Stops the request and leaves any partial UI visible.
 func cancel() -> void:
 	if is_streaming():
-		_close()
+		_keep_partial()
 		cancelled.emit()
 
 
@@ -173,19 +176,18 @@ func _receive(event: String) -> void:
 	var reason: Variant = choice.get("finish_reason")
 	if reason is String and not reason.is_empty():
 		_finish_reason = reason
-		if reason != "stop":
-			_fail("Model stopped with finish reason %s." % reason)
-			return
+	var transport := _transport
 	var change: Variant = choice.get("delta")
 	if change is Dictionary:
 		var content: Variant = change.get("content")
 		if content is String and not content.is_empty():
 			_text += content
-			var transport := _transport
 			if is_instance_valid(_view):
 				_view.push(content)
 			if _transport == transport:
 				delta.emit(content)
+	if _transport == transport and reason is String and not reason.is_empty() and reason != "stop":
+		_fail("Model stopped with finish reason %s." % reason)
 
 
 func _complete() -> void:
@@ -199,8 +201,17 @@ func _complete() -> void:
 
 func _fail(message: String) -> void:
 	var status := _status
-	_close()
+	_keep_partial()
 	failed.emit(message, status)
+	if not is_streaming():
+		retry_available.emit()
+
+
+func _keep_partial() -> void:
+	var view := _view
+	_close()
+	if is_instance_valid(view):
+		view.flush_pending_render()
 
 
 func _close() -> void:

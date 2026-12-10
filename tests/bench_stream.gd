@@ -32,7 +32,7 @@ func _run() -> void:
 			view.push(source.substr(offset, Gallery.CHUNK_SIZE))
 			var pushed := Time.get_ticks_usec()
 			# Flush the scheduled render here to time it without including frame waits.
-			view._process(0.0)
+			view.flush_pending_render()
 			var rendered := Time.get_ticks_usec()
 			if run >= WARMUP:
 				push_times.append(pushed - start)

@@ -63,7 +63,13 @@ func ask(view: OpenUIView, request: String) -> Error:
 	return result
 ```
 
-`OpenUIClient` adds `/chat/completions` to the base URL and uses HTTPS certificate verification for TLS endpoints. You can set `base_url`, `api_key`, `model`, and `extra_headers` directly. Keep production credentials in the host or behind a server you control. For multi-turn chat, keep user messages and the program returned by `completed`, and pass the history on the next request. Use `cancel()` to stop a request.
+`OpenUIClient` adds `/chat/completions` to the base URL and uses HTTPS certificate verification for TLS endpoints. You can set `base_url`, `api_key`, `model`, and `extra_headers` directly. Keep production credentials in the host or behind a server you control. For multi-turn chat, keep user messages and the program returned by `completed`, and pass the history on the next request.
+
+Use `cancel()` to stop a request. Cancellation and stream failures leave the
+latest partial Controls mounted. On failure, `failed(message, status)` reports
+the error and `retry_available` lets the host offer a retry. When the user
+retries, call `start()` with the same messages, view, and request options.
+The chat demo exposes **Stop** during a request and **Retry** after a stop or failure.
 
 | Preset | Base URL |
 | --- | --- |
@@ -111,9 +117,9 @@ Run the suites with `godot --headless --path . --script res://tests/run_conforma
 | Retained nodes, streaming animation, and Markdown links | 10/10 |
 | Streamed bundled examples | 6/6 |
 | Standalone native component signatures | 84/84 |
-| SSE client with fake transport | 8/8 |
+| SSE client with fake transport | 9/9 |
 | LibrarySpec prompt generation | 6/6 |
-| Offline chat interactions and scroll following | 9/9 |
+| Offline chat interactions, scroll following, and retry | 12/12 |
 
 ### Streaming benchmark
 

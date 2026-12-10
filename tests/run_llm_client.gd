@@ -29,6 +29,7 @@ var _deltas := PackedStringArray()
 var _completed := PackedStringArray()
 var _errors: Array[Dictionary] = []
 var _cancelled := 0
+var _retries := 0
 var _passed := 0
 
 
@@ -38,12 +39,14 @@ func _initialize() -> void:
 
 func _run() -> void:
 	root.add_child(_client)
+	_view.animate = false
 	root.add_child(_view)
 	_client.set_process(false)
 	_client.delta.connect(func(text: String) -> void: _deltas.append(text))
 	_client.completed.connect(func(text: String) -> void: _completed.append(text))
 	_client.failed.connect(func(message: String, status: int) -> void: _errors.append({"message": message, "status": status}))
 	_client.cancelled.connect(func() -> void: _cancelled += 1)
+	_client.retry_available.connect(func() -> void: _retries += 1)
 	_client.base_url = "https://example.invalid:8443/v1/"
 	_client.api_key = "placeholder"
 	_client.model = "test-model"
@@ -76,7 +79,8 @@ func _run() -> void:
 	_client._process(0)
 	_client.cancel()
 	_check(_fake.closed and _cancelled == 1 and _completed.size() == 1
-		and not _view.runtime.frame.final, "cancellation leaves a partial view and closes transport")
+		and not _view.runtime.frame.final and _view.control_for("root").text.contains("Old version"),
+		"cancellation leaves a partial view and closes transport")
 
 	_begin([{"status": 200, "bytes": (_chunk(program, "stop")).to_utf8_buffer(), "ended": true}], _view)
 	_drain()
@@ -89,23 +93,31 @@ func _run() -> void:
 	_check(_fake.closed and _errors.back() == {"status": 429, "message": "HTTP 429 — Rate limit"},
 		"HTTP errors retain status and provider detail")
 
-	_begin([{"status": 200, "bytes": "data: {".to_utf8_buffer(), "ended": true}])
+	_begin([{"status": 200, "bytes": (_chunk(first) + "data: {").to_utf8_buffer(), "ended": true}], _view)
 	_drain()
-	_check(_errors.back().message == "Stream ended before completion." and _completed.size() == 2,
-		"truncated stream does not finalize the view")
+	_check(_errors.back().message == "Stream ended before completion." and _completed.size() == 2
+		and not _view.runtime.frame.final and _view.control_for("root").text.contains("Old version")
+		and _retries == 2, "truncated stream preserves the rendered partial view and signals retry")
 
-	_begin([{"status": 200, "bytes": _chunk(program, "length").to_utf8_buffer()}])
+	_begin([{"status": 200, "bytes": _chunk(program, "length").to_utf8_buffer()}], _view)
 	_drain()
-	_check(_errors.back().message.contains("finish reason length") and _completed.size() == 2,
-		"provider truncation is a stream failure")
+	_check(_errors.back().message.contains("finish reason length") and _completed.size() == 2
+		and not _view.runtime.frame.final and _view.control_for("root").text.contains("Café"),
+		"provider truncation retains the last content delta")
 
 	_begin([{"status": 200, "bytes": "data: {\"error\":{\"message\":\"Provider unavailable\"}}\n\n".to_utf8_buffer()}])
 	_drain()
 	_check(_errors.back().message == "Provider unavailable" and _errors.back().status == 200,
 		"in-stream provider errors are reported")
 
-	print("OpenUI Chat Completions client: %d/8 passed" % _passed)
-	quit(0 if _passed == 8 else 1)
+	_begin([{"status": 200, "bytes": _chunk(first).to_utf8_buffer(), "error": "Connection lost"}], _view)
+	_drain()
+	_check(not _client.is_streaming() and _fake.closed and _errors.back().message == "Connection lost"
+		and not _view.runtime.frame.final and _view.control_for("root").text.contains("Old version")
+		and _retries == 5, "network failure preserves partial UI and signals retry")
+
+	print("OpenUI Chat Completions client: %d/9 passed" % _passed)
+	quit(0 if _passed == 9 else 1)
 
 
 func _begin(packets: Array[Dictionary], view: View = null) -> void:
