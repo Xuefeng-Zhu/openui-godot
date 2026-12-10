@@ -211,18 +211,18 @@ func _close() -> void:
 
 
 func _request_headers() -> PackedStringArray:
-	var fields := {"content-type": "application/json", "accept": "text/event-stream"}
+	var fields := {"content-type": "Content-Type: application/json", "accept": "Accept: text/event-stream"}
 	if not api_key.is_empty():
-		fields.authorization = "Bearer " + api_key
-	for key: Variant in extra_headers:
-		fields[str(key).strip_edges().to_lower()] = str(extra_headers[key])
-	var headers := PackedStringArray()
-	for key: String in fields:
-		var value: String = fields[key]
+		if "\r" in api_key or "\n" in api_key:
+			return PackedStringArray()
+		fields.authorization = "Authorization: Bearer " + api_key
+	for header: Variant in extra_headers:
+		var key := str(header).strip_edges()
+		var value := str(extra_headers[header])
 		if key.is_empty() or ":" in key or "\r" in key or "\n" in key or "\r" in value or "\n" in value:
 			return PackedStringArray()
-		headers.append("%s: %s" % [key, value])
-	return headers
+		fields[key.to_lower()] = "%s: %s" % [key, value]
+	return PackedStringArray(fields.values())
 
 
 func _request_messages(messages: Array[Dictionary]) -> Array[Dictionary]:

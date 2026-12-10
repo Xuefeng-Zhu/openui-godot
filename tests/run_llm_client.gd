@@ -62,8 +62,8 @@ func _run() -> void:
 	_begin(packets, _view)
 	_check(_fake.request.host == "example.invalid" and _fake.request.port == 8443
 		and _fake.request.tls != null and _fake.request.path == "/v1/chat/completions"
-		and "authorization: Bearer placeholder" in _fake.request.headers
-		and "x-project: Godot" in _fake.request.headers
+		and "Authorization: Bearer placeholder" in _fake.request.headers
+		and "X-Project: Godot" in _fake.request.headers
 		and _fake.request.body.model == "test-model" and _fake.request.body.stream
 		and _fake.request.body.max_tokens == 120 and _fake.request.body.messages[0].content == "Earlier",
 		"request URL, TLS, options, headers, and history without storage markers")
