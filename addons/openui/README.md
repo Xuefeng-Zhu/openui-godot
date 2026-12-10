@@ -1,6 +1,8 @@
 # OpenUI Godot
 
-Render OpenUI Lang as native Godot 4.3+ Controls. Copy this folder into your project as `addons/openui`, then add an `OpenUIView` node.
+Render OpenUI Lang as native Godot 4.3+ Controls. Copy this folder into your
+project as `addons/openui`. Enable **OpenUI Godot** under **Project > Project
+Settings > Plugins**, then add an **OpenUIView** node.
 
 - Call `set_response(program)` for a complete program, or `push(chunk)` followed by `end()` for a stream.
 - Add an `OpenUIClient` node to stream from a Chat Completions endpoint. Configure `base_url`, `model`, and `api_key` on the host, or call `configure_from_environment()` to read `OPENUI_BASE_URL`, `OPENUI_MODEL`, and `OPENUI_API_KEY`.

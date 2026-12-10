@@ -8,9 +8,18 @@ Stream an LLM response into native Godot Controls. OpenUI Godot turns [OpenUI La
 
 ## Install
 
-Copy `addons/openui/` into a Godot 4.3+ project. When the addon is listed in the Asset Library, search for **OpenUI Godot** and install its `addons/openui` directory. Godot registers `OpenUIView` as a custom node. The addon is pure GDScript and requires no autoloads.
+Copy `addons/openui/` into a Godot 4.3+ project. Enable **OpenUI Godot**
+under **Project > Project Settings > Plugins** to register **OpenUIView**
+in the Create New Node dialog. The addon is pure GDScript and requires no
+autoloads.
 
 To run the demos from this repository, import `project.godot` and press F5. Signal Ridge opens in offline replay mode without a key. Reserve a field kit to change the game inventory, open the mission briefing to submit a field note, or click a suggested follow-up. **Gallery** opens the Ridgeline Observatory dashboard.
+
+### Install from Asset Library
+
+Once a listing is published, search for **OpenUI Godot** in the editor's
+**AssetLib** tab. Download the package, install `addons/openui/`, then enable
+the plugin in Project Settings. [Asset Library listing draft](docs/asset-library.md)
 
 ## Quickstart
 

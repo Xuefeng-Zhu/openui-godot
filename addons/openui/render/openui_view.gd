@@ -1,3 +1,4 @@
+@icon("../openui_view.svg")
 class_name OpenUIView
 extends VBoxContainer
 ## Mounts OpenUI Lang responses as retained native Godot Controls.
