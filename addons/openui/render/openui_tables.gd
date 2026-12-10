@@ -25,8 +25,10 @@ static func create(item: Item, activate: Callable, edit: Callable) -> void:
 	else:
 		var tree := Tree.new()
 		tree.hide_root = true
+		tree.hide_folding = true
 		tree.set_column_titles_visible(item.element.type == "Table")
 		tree.custom_minimum_size = Vector2(180, 76)
+		tree.theme_changed.connect(_fit_rows.bind(tree))
 		item.mount(tree)
 
 
@@ -72,7 +74,6 @@ static func _read_only(item: Item, columns: Array, rows: Array, alignments: Arra
 	var tree := item.control as Tree
 	tree.clear()
 	tree.columns = maxi(1, columns.size())
-	tree.custom_minimum_size.y = clampf(39 + 30 * rows.size(), 76, 280)
 	for column: int in columns.size():
 		tree.set_column_title(column, columns[column])
 		tree.set_column_title_alignment(column, alignments[column])
@@ -82,6 +83,20 @@ static func _read_only(item: Item, columns: Array, rows: Array, alignments: Arra
 		for column: int in row.size():
 			entry.set_text(column, Values.string(row[column]))
 			entry.set_text_alignment(column, alignments[column])
+	_fit_rows(tree)
+
+
+static func _fit_rows(tree: Tree) -> void:
+	var root := tree.get_root()
+	if root == null:
+		return
+	var font_height := tree.get_theme_font("font").get_height(tree.get_theme_font_size("font_size"))
+	var row_height := ceili(font_height) + 2 * tree.get_theme_constant("v_separation")
+	var padding := tree.get_theme_stylebox("panel").get_minimum_size().y
+	if tree.are_column_titles_visible():
+		padding += font_height + tree.get_theme_stylebox("title_button_normal").get_minimum_size().y
+	# Tree includes the hidden root and its separation when computing its scroll range.
+	tree.custom_minimum_size.y = clampf(ceilf(padding) + row_height * (root.get_child_count() + 1), 76, 280)
 
 
 static func _editable(item: Item, columns: Array, value: Variant) -> void:

@@ -110,8 +110,9 @@ func _cartesian() -> void:
 		categories = maxi(categories, series.size())
 	if categories == 0:
 		return
-	_range = _limits(categories, stacked)
-	_axes(plot, horizontal)
+	var scale := _axis_scale(_limits(categories, stacked))
+	_range = Vector2(scale.x, scale.y)
+	_axes(plot, horizontal, scale.z)
 	var interval := (plot.size.y if horizontal else plot.size.x) / categories
 	var label_stride := maxi(1, ceili((19.0 if horizontal else 46.0) / interval))
 	for index: int in range(0, _labels.size(), label_stride):
@@ -148,11 +149,34 @@ func _limits(categories: int, stacked: bool) -> Vector2:
 	return Vector2(low, high if high > low else low + 1)
 
 
-func _axes(plot: Rect2, horizontal: bool) -> void:
+func _axis_scale(limits: Vector2) -> Vector3:
+	var span := float(limits.y) - float(limits.x)
+	if span <= 0:
+		span = maxf(1e-6, absf(limits.x) * 0.1)
+	var ideal := span / 4.0
+	var magnitude := pow(10.0, floorf(log(ideal) / log(10.0)))
+	var fraction := ideal / magnitude
+	var step := magnitude * (1.0 if fraction <= 1.0 else 2.0 if fraction <= 2.0 else 5.0 if fraction <= 5.0 else 10.0)
+	var lower := floorf(limits.x / step)
+	var upper := maxf(lower + 1, ceilf(limits.y / step))
+	return Vector3(lower * step, upper * step, step)
+
+
+func _tick_label(value: float, step: float) -> String:
+	if absf(value) < step * 0.001:
+		return "0"
+	if absf(value) >= 1e6 or absf(value) < 1e-4:
+		return String.num_scientific(value)
+	var digits := maxi(0, -floori(log(step) / log(10.0) + 0.00001))
+	return String.num(value, digits)
+
+
+func _axes(plot: Rect2, horizontal: bool, step: float) -> void:
 	var grid := Color(_ink(), 0.19)
-	for index: int in 5:
-		var ratio := float(index) / 4.0
-		var tick := String.num(lerpf(_range.x, _range.y, ratio), 2)
+	var intervals := roundi((_range.y - _range.x) / step)
+	for index: int in range(intervals + 1):
+		var ratio := float(index) / intervals
+		var tick := _tick_label(_range.x + index * step, step)
 		if horizontal:
 			var x := lerpf(plot.position.x, plot.end.x, ratio)
 			draw_line(Vector2(x, plot.position.y), Vector2(x, plot.end.y), grid)
@@ -238,16 +262,18 @@ func _scatter() -> void:
 		for point: Vector2 in series:
 			low = low.min(point)
 			high = high.max(point)
-	high = high.max(low + Vector2(0.001, 0.001))
-	_range = Vector2(low.y, high.y)
-	_axes(plot, false)
-	for index: int in 5:
-		var ratio := float(index) / 4.0
-		_text(String.num(lerpf(low.x, high.x, ratio), 2),
-			Vector2(lerpf(plot.position.x, plot.end.x, ratio) - 6, plot.end.y + 14), 40)
+	var x_scale := _axis_scale(Vector2(low.x, high.x))
+	var y_scale := _axis_scale(Vector2(low.y, high.y))
+	_range = Vector2(y_scale.x, y_scale.y)
+	_axes(plot, false, y_scale.z)
+	var intervals := roundi((x_scale.y - x_scale.x) / x_scale.z)
+	for index: int in range(intervals + 1):
+		var x_value := x_scale.x + index * x_scale.z
+		_text(_tick_label(x_value, x_scale.z),
+			Vector2(lerpf(plot.position.x, plot.end.x, float(index) / intervals) - 6, plot.end.y + 14), 40)
 	for index: int in _sets.size():
 		for point: Vector2 in _sets[index]:
-			var x := remap(point.x, low.x, high.x, plot.position.x, plot.end.x)
+			var x := remap(point.x, x_scale.x, x_scale.y, plot.position.x, plot.end.x)
 			draw_circle(Vector2(x, _value_position(point.y, plot, false)), 4, _color(index), true, -1, true)
 
 

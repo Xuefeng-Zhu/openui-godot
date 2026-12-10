@@ -24,7 +24,7 @@ func _ready() -> void:
 	_clock.timeout.connect(_push_chunk)
 	_replay.pressed.connect(_start)
 	_theme_toggle.pressed.connect(_toggle)
-	_update_theme(false)
+	_update_theme("--light-theme" in OS.get_cmdline_user_args())
 	_start()
 
 
@@ -38,13 +38,12 @@ func _start() -> void:
 
 
 func _push_chunk() -> void:
+	_view.push(_source.substr(_offset, CHUNK_SIZE))
+	_offset += CHUNK_SIZE
 	if _offset >= _source.length():
 		_clock.stop()
 		_view.end()
 		_status.text = "Dashboard ready"
-		return
-	_view.push(_source.substr(_offset, CHUNK_SIZE))
-	_offset += CHUNK_SIZE
 
 
 func _toggle() -> void:
