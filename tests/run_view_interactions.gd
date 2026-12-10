@@ -13,6 +13,10 @@ func _initialize() -> void:
 
 
 func _run() -> void:
+	var view_script: Script = View
+	if not view_script.can_instantiate():
+		quit(1)
+		return
 	_library = Library.load_file(Suite.FIXTURES.path_join("library.json"))
 	var cases := Suite.cases("interactions.json")
 	var passed := 0
