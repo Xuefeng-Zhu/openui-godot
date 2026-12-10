@@ -4,6 +4,9 @@ extends SceneTree
 const Suite = preload("fixture_suite.gd")
 const Library = preload("../addons/openui/lang/openui_library_spec.gd")
 const View = preload("../addons/openui/render/openui_view.gd")
+const Provider = preload("../addons/openui/lang/openui_tool_provider.gd")
+
+signal query_replied(result: Variant)
 
 var _library: Library
 
@@ -30,8 +33,12 @@ func _run() -> void:
 	for failure: String in signal_failures:
 		printerr("FAIL native field signals: ", failure)
 	print("OpenUI native field signals: ", "passed" if signal_failures.is_empty() else "failed")
+	var query_failures := await _check_query_feedback()
+	for failure: String in query_failures:
+		printerr("FAIL query feedback: ", failure)
+	print("OpenUI native query loading, errors, and retry: ", "passed" if query_failures.is_empty() else "failed")
 	var status := Suite.report("OpenUI 1.0 level 2 (native Controls)", passed, cases.size(), 12)
-	quit(status if signal_failures.is_empty() else 1)
+	quit(status if signal_failures.is_empty() and query_failures.is_empty() else 1)
 
 
 func _mount() -> View:
@@ -124,5 +131,64 @@ save = Button("Save")
 		}}}
 		if events.size() != 1 or not Suite.subset(expected, events[0]):
 			failures.append("Expected one submit with both field values, got %s" % [events])
+	view.free()
+	return failures
+
+
+func _check_query_feedback() -> Array[String]:
+	var view := _mount()
+	var calls: Array[Dictionary] = []
+	var failures: Array[String] = []
+	view.tools.register("lookup", func(args: Dictionary) -> Variant:
+		calls.append(args)
+		return await query_replied)
+	view.push("""root = Stack([field, summary])
+field = Input("note")
+summary = Text(stock.value)
+$term = "first"
+stock = Query("lookup", {term: $term}, {value: "default"})
+""")
+	Suite.compare([], calls, "queries wait until the stream ends", failures)
+	view.end()
+	var field := view.control_for("field") as LineEdit
+	var summary := view.control_for("summary") as RichTextLabel
+	var row: View.QueryStatusRow = view._query_status_rows.get("stock")
+	if row == null or field == null or summary == null:
+		failures.append("Expected a status row beside the root, an input and a summary")
+		query_replied.emit({})
+		view.free()
+		return failures
+	Suite.compare("Loading stock…", row.message.text, "initial loading", failures)
+	Suite.compare(false, row.retry.visible, "Retry hidden during loading", failures)
+	Suite.compare("default", summary.text, "rendered default while loading", failures)
+	field.text = "typed"
+	field.text_changed.emit(field.text)
+	query_replied.emit(Provider.failure("Relay unavailable"))
+	await view.runtime.wait_idle()
+	Suite.compare("stock: Relay unavailable", row.message.text, "provider error is visible", failures)
+	Suite.compare(true, row.retry.visible, "Retry is visible on failure", failures)
+	Suite.compare("default", summary.text, "rendered default after initial failure", failures)
+	row.retry.pressed.emit()
+	Suite.compare(2, calls.size(), "Retry starts a fresh invocation with the same arguments", failures)
+	Suite.compare(false, view.runtime.retry_query("stock"), "duplicate retry during loading", failures)
+	query_replied.emit({"value": "ready"})
+	await view.runtime.wait_idle()
+	Suite.compare(false, view._query_feedback.visible, "successful query clears feedback", failures)
+	Suite.compare("ready", summary.text, "retry data rendered in the same label", failures)
+
+	view.runtime.set_state("$term", "second")
+	row = view._query_status_rows.get("stock")
+	if row == null:
+		failures.append("Expected a refetch row after state changes")
+	else:
+		Suite.compare("Refreshing stock…", row.message.text, "refetch feedback", failures)
+	query_replied.emit(Provider.failure("Relay disconnected"))
+	await view.runtime.wait_idle()
+	Suite.compare("ready", summary.text, "last successful result retained during refetch failure", failures)
+	Suite.compare(true, view.control_for("field") == field and field.text == "typed",
+		"query feedback preserves the mounted, interactive input", failures)
+	Suite.compare([{"term": "first"}, {"term": "first"}, {"term": "second"}], calls, "tool invocations", failures)
+	view.reset()
+	Suite.compare(null, view._query_feedback, "reset removes query feedback", failures)
 	view.free()
 	return failures

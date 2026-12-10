@@ -8,6 +8,7 @@ const Provider = preload("../lang/openui_tool_provider.gd")
 const Library = preload("../lang/openui_library_spec.gd")
 const Model = preload("../lang/openui_model.gd")
 const Schema = preload("../lang/openui_schema.gd")
+const Diagnostic = preload("../lang/openui_error.gd")
 const Item = preload("openui_render_item.gd")
 const Palette = preload("../theme/openui_theme.gd")
 const Markdown = preload("openui_markdown.gd")
@@ -19,6 +20,20 @@ signal action(event: Dictionary)
 signal errors_changed(errors: Array[Dictionary])
 
 enum PendingPlaceholder { OMIT, SHIMMER }
+
+class QueryStatusRow extends PanelContainer:
+	var message := Label.new()
+	var retry := Button.new()
+
+	func _init() -> void:
+		var row := HBoxContainer.new()
+		message.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		retry.text = "Retry"
+		row.add_child(message)
+		row.add_child(retry)
+		add_child(row)
+
 
 ## Register tool Callables here. Set library and functions before the first response.
 var tools: Provider = Provider.new()
@@ -59,6 +74,9 @@ var _pushing := false
 var _pending_frame: Model.Result
 var _editing := false
 var _edit_patch := ""
+var _query_feedback: VBoxContainer
+var _query_status_rows: Dictionary = {}
+var _render_errors: Array[Dictionary] = []
 
 
 func _ready() -> void:
@@ -147,6 +165,11 @@ func reset() -> void:
 	_by_id.clear()
 	_fields.clear()
 	_submitters.clear()
+	if _query_feedback != null:
+		remove_child(_query_feedback)
+		_query_feedback.queue_free()
+		_query_feedback = null
+	_query_status_rows.clear()
 
 
 ## Returns the primary native Control for the first occurrence of a statement.
@@ -154,7 +177,9 @@ func control_for(statement_id: String) -> Control:
 	var item: Item = _by_id.get(statement_id)
 	if item == null:
 		return null
-	return item.control if is_instance_valid(item.control) and item.control.visible else item.placeholder
+	if is_instance_valid(item.control) and item.control.visible:
+		return item.control
+	return item.placeholder if item.placeholder.visible else null
 
 
 func _ensure_runtime() -> void:
@@ -174,10 +199,10 @@ func _exit_tree() -> void:
 func _detach_runtime() -> void:
 	if runtime == null:
 		return
-	runtime.stop()
 	runtime.frame_changed.disconnect(_on_frame_changed)
 	runtime.action_emitted.disconnect(action.emit)
 	runtime.errors_changed.disconnect(errors_changed.emit)
+	runtime.stop()
 	runtime = null
 
 
@@ -210,6 +235,7 @@ func _clear_pending_frame() -> void:
 func _render(frame: Model.Result) -> void:
 	_applying = true
 	_frame_number += 1
+	_render_errors.clear()
 	_by_id.clear()
 	_fields.clear()
 	_submitters.clear()
@@ -222,7 +248,40 @@ func _render(frame: Model.Result) -> void:
 		if item.seen != _frame_number:
 			_remove(item)
 			_items.erase(key)
+	_update_query_feedback()
 	_applying = false
+	runtime.report_render_errors(_render_errors)
+
+
+func _update_query_feedback() -> void:
+	var statuses := runtime.active_query_statuses()
+	if _query_feedback == null:
+		if statuses.is_empty():
+			return
+		_query_feedback = VBoxContainer.new()
+		add_child(_query_feedback)
+	for name: String in _query_status_rows.keys():
+		if not statuses.has(name):
+			var row: QueryStatusRow = _query_status_rows[name]
+			_query_feedback.remove_child(row)
+			row.queue_free()
+			_query_status_rows.erase(name)
+	for name: String in statuses:
+		var row: QueryStatusRow = _query_status_rows.get(name)
+		if row == null:
+			row = QueryStatusRow.new()
+			row.retry.pressed.connect(func() -> void: runtime.retry_query(name))
+			_query_feedback.add_child(row)
+			_query_status_rows[name] = row
+		var status: Dictionary = statuses[name]
+		var failed: bool = not status.__openui_errors.is_empty()
+		row.theme_type_variation = &"OpenUIError" if failed else &"OpenUIInfo"
+		row.retry.visible = failed
+		if failed:
+			row.message.text = "%s: %s" % [name, status.__openui_errors[0].message]
+		else:
+			row.message.text = ("Refreshing %s…" if status.__openui_refetching else "Loading %s…") % name
+	_query_feedback.visible = not statuses.is_empty()
 
 
 func _visit(element: Model.Element, key: String, parent: Control, scope: String, index: int) -> void:
@@ -240,11 +299,22 @@ func _visit(element: Model.Element, key: String, parent: Control, scope: String,
 			item.shell.reparent(parent, false)
 	if item.shell.get_index() != index:
 		parent.move_child(item.shell, index)
-	if item.element != null and item.element.type != element.type:
+	var builders := runtime.parser.library.custom_builders
+	var previous := item.control
+	if builders.has(element.type) and element.pending and is_instance_valid(previous):
+		element = item.element
+	var custom := builders.has(element.type)
+	if custom and not element.pending:
+		if not _update_custom(item, element, builders[element.type]):
+			if not is_instance_valid(previous):
+				item.placeholder.hide()
+				item.shell.hide()
+				return
+			element = item.element
+			custom = builders.has(element.type)
+	elif item.element != null and item.element.type != element.type:
 		item.clear()
 	item.element = element
-	var builders := runtime.parser.library.custom_builders
-	var custom := builders.has(element.type)
 	item.scope = str(element.props.get("name", "")) if element.type == "Form" else scope
 	if element.type == "Button" and not item.scope.is_empty() and element.props.get("variant", "primary") == "primary":
 		if not _submitters.has(item.scope):
@@ -259,10 +329,8 @@ func _visit(element: Model.Element, key: String, parent: Control, scope: String,
 		if parent is TabContainer:
 			parent.set_tab_title(index, "…")
 		return
-	var reveal := item.control == null or (not item.control.visible and not element.pending)
-	if custom:
-		reveal = _update_custom(item, builders[element.type]) or reveal
-	else:
+	var reveal := item.control != previous or item.control == null or (not item.control.visible and not element.pending)
+	if not custom:
 		if item.control == null:
 			Controls.create(item, _activate.bind(key), _edit.bind(key), _open_link.bind(key))
 			if item.control is Table:
@@ -298,21 +366,23 @@ func _visit(element: Model.Element, key: String, parent: Control, scope: String,
 		parent.set_tab_title(index, str(element.props.get("trigger", "…")))
 
 
-func _update_custom(item: Item, builder: Callable) -> bool:
-	var props := item.element.props
-	if item.control != null and Schema.json_equal(item.extra.get("custom_props"), props):
-		return false
-	item.clear()
-	item.extra.custom_props = props.duplicate(true)
+func _update_custom(item: Item, element: Model.Element, builder: Callable) -> bool:
+	var props := element.props
+	if is_instance_valid(item.control) and item.element.type == element.type \
+			and Schema.json_equal(item.extra.get("custom_props"), props):
+		return true
 	var node: Variant = builder.call(props.duplicate(true)) if builder.is_valid() else null
-	if node is Control and is_instance_valid(node) and node.get_parent() == null and not node.is_queued_for_deletion():
-		item.mount(node)
-	else:
-		var error_label := Label.new()
-		error_label.text = "Could not render %s" % item.element.type
-		item.mount(error_label)
-		push_warning("%s builder must return a new, unparented Control" % item.element.type)
-	return true
+	if typeof(node) == TYPE_OBJECT and is_instance_valid(node) and node is Node \
+			and node.get_parent() == null and not node.is_queued_for_deletion():
+		if node is Control:
+			item.clear()
+			item.mount(node)
+			item.extra.custom_props = props.duplicate(true)
+			return true
+		node.free()
+	_render_errors.append(Diagnostic.make("runtime", Diagnostic.RENDER_ERROR,
+		"%s builder must return a new, unparented Control" % element.type, element.statement_id, element.type))
+	return false
 
 
 static func _revealing_ancestor(parent: Node) -> bool:

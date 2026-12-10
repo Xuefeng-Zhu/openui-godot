@@ -23,7 +23,7 @@ var _state: State
 var _tools: Tools
 var _last_errors: Array[Dictionary] = []
 var _action_errors: Array[Dictionary] = []
-var _render_error: Dictionary = {}
+var _render_errors: Array[Dictionary] = []
 var _generation := 0
 var _streaming := false
 
@@ -50,7 +50,7 @@ func load_program(program: Model.Result) -> Model.Result:
 	var entering_stream := not program.final and (_program == null or _program.final)
 	_program = program
 	_action_errors = []
-	_render_error = {}
+	_render_errors = []
 	_state.apply(program)
 	_tools.configure(program)
 	if entering_stream:
@@ -108,6 +108,16 @@ func wait_idle() -> void:
 
 func query_status(name: String) -> Dictionary:
 	return _tools.query_status(name)
+
+
+## Snapshot of the finalized response's loading, refreshing, or failed queries.
+func active_query_statuses() -> Dictionary:
+	return _tools.active_query_statuses()
+
+
+## Requests another attempt for an idle query in the active response.
+func retry_query(name: String) -> bool:
+	return _tools.retry_query(name)
 
 
 func set_state(name: String, value: Variant) -> Model.Result:
@@ -182,12 +192,21 @@ func dispatch(action: Variant, scope: String = "", fields: Array = [], validate:
 
 ## Renderer adapters can publish failures and clear them after the next good render.
 func report_render_error(message: String = "", statement_id: String = "", component: String = "") -> void:
-	var reported := {} if message.is_empty() else Diagnostic.make(
-		"runtime", Diagnostic.RENDER_ERROR, message, statement_id, component)
-	if reported != _render_error:
-		_render_error = reported
-		if _program != null:
-			_update_frame_errors()
+	var errors: Array[Dictionary] = []
+	if not message.is_empty():
+		errors.append(Diagnostic.make("runtime", Diagnostic.RENDER_ERROR, message, statement_id, component))
+	report_render_errors(errors)
+
+
+## Replaces the renderer diagnostics with those from one reconciliation.
+func report_render_errors(errors: Array[Dictionary]) -> void:
+	if errors == _render_errors:
+		return
+	_render_errors = errors.duplicate(true)
+	if frame != null:
+		_update_frame_errors()
+		if frame.final:
+			_publish_errors(frame.errors)
 
 
 func _update() -> Model.Result:
@@ -219,9 +238,12 @@ func _render() -> void:
 		return
 	var errors := _tools.errors()
 	errors.append_array(_action_errors)
-	frame = parser.evaluate(_program, _state.values, _tools.snapshot(), errors)
-	_update_frame_errors()
-	frame_changed.emit(frame)
+	var updated := parser.evaluate(_program, _state.values, _tools.snapshot(), errors)
+	frame = updated
+	frame.errors.append_array(_render_errors)
+	frame_changed.emit(updated)
+	if frame == updated and updated.final:
+		_publish_errors(updated.errors)
 
 
 func _update_frame_errors() -> void:
@@ -229,11 +251,8 @@ func _update_frame_errors() -> void:
 	for error: Dictionary in frame.errors:
 		if error.code != Diagnostic.RENDER_ERROR:
 			errors.append(error)
-	if not _render_error.is_empty():
-		errors.append(_render_error)
+	errors.append_array(_render_errors)
 	frame.errors = errors
-	if _program.final:
-		_publish_errors(errors)
 
 
 func _publish_errors(errors: Array[Dictionary]) -> void:

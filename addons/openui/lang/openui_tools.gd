@@ -253,6 +253,29 @@ func query_status(name: String) -> Dictionary:
 		"__openui_errors": [query.error.duplicate()] if not query.error.is_empty() else []}
 
 
+## Returns just the queries with loading or error feedback to display.
+func active_query_statuses() -> Dictionary:
+	var statuses := {}
+	if _enabled and _program != null and _program.final:
+		for name: String in _queries:
+			var query: Query = _queries[name]
+			if query.loading or not query.error.is_empty():
+				statuses[name] = query_status(name)
+	return statuses
+
+
+## Schedules a fresh attempt without starting a second invocation while loading.
+func retry_query(name: String) -> bool:
+	if not _enabled or _program == null or not _program.final or _program.cyclic_queries.has(name):
+		return false
+	var query: Query = _queries.get(name)
+	if query == null or query.loading:
+		return false
+	query.forced = true
+	refresh()
+	return true
+
+
 func busy() -> bool:
 	for query: Query in _queries.values():
 		if query.loading:

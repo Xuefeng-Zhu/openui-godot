@@ -131,6 +131,12 @@ summary = TextContent("Field kits available: " + stock.available)
 
 Use `Mutation("tool_name", {...})` for writes and `@Run(mutation)` in an action to execute one. If the same action also calls `@Run(query)`, that query refreshes after the write. Return `OpenUIToolProvider.failure(message)` to report a tool failure. `@ToAssistant` and follow-up controls emit `continue_conversation` with the user-facing message, context, and scoped form state. The Signal Ridge [game data](examples/chat/relay_data.gd) and [chat script](examples/chat/chat.gd) show both paths.
 
+The view displays query loading, refresh progress, and failures below the
+mounted Controls. **Retry** invokes the failed query again. The existing
+Controls keep showing query defaults or the last successful data while the
+query runs. Hosts can inspect `view.runtime.query_status(name)` and call
+`view.runtime.retry_query(name)` from their own controls.
+
 ## Register custom Controls
 
 Create an `OpenUILibrary` for your game and register components before mounting
@@ -159,9 +165,11 @@ func build_inventory_slot(props: Dictionary) -> Control:
 
 The order of `properties` defines the positional arguments in
 `InventorySlot("Field kit", 6)`. The builder receives evaluated props and
-returns a new, unparented Control. The view keeps that Control while its
-props stay equal and replaces it when they change. Registration returns a
-Godot `Error` and rejects invalid or occupied names.
+returns a new, unparented Control. The view builds a replacement when props
+change and keeps the last good Control until the builder returns a valid
+replacement. Invalid returns produce a `render-error` with the statement and
+component in the frame and through `errors_changed` for completed responses.
+Registration returns a Godot `Error` and rejects invalid or occupied names.
 [Signal Ridge InventorySlot](examples/chat/inventory_slot.gd)
 
 ## Customize the theme
@@ -195,6 +203,7 @@ and fake transports. [Godot tests workflow](.github/workflows/test.yml)
 | Language regression tests | 17/17 |
 | Level 2 native Control interactions | 12/12 |
 | Native field submission and selection | Passed |
+| Native query loading, errors, and retry | Passed |
 | Retained nodes, pending placeholders, streaming animation, and Markdown links | 14/14 |
 | Streamed bundled examples | 6/6 |
 | Standalone native component signatures | 84/84 |
@@ -204,7 +213,7 @@ and fake transports. [Godot tests workflow](.github/workflows/test.yml)
 | Native modal overlay | 8/8 |
 | Native table | 6/6 |
 | Native date picker | 7/7 |
-| Custom component registration | 9/9 |
+| Custom component registration and factory recovery | 15/15 |
 | Bundled themes and custom overrides | 5/5 |
 
 ### Streaming benchmark
