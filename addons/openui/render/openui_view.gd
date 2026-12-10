@@ -22,6 +22,7 @@ var runtime: Runtime
 var _items: Dictionary = {}
 var _by_id: Dictionary = {}
 var _fields: Dictionary = {}
+var _submitters: Dictionary = {}
 var _frame_number := 0
 var _applying := false
 
@@ -53,6 +54,7 @@ func reset() -> void:
 	_items.clear()
 	_by_id.clear()
 	_fields.clear()
+	_submitters.clear()
 
 
 ## Returns the primary native Control for the first occurrence of a statement.
@@ -92,6 +94,7 @@ func _render(frame: Model.Result) -> void:
 	_frame_number += 1
 	_by_id.clear()
 	_fields.clear()
+	_submitters.clear()
 	if frame.root != null:
 		_visit(frame.root, "root", self, "", 0)
 	elif not frame.final:
@@ -123,6 +126,9 @@ func _visit(element: Model.Element, key: String, parent: Control, scope: String,
 		item.clear()
 	item.element = element
 	item.scope = str(element.props.get("name", "")) if element.type == "Form" else scope
+	if element.type == "Button" and not item.scope.is_empty() and element.props.get("variant", "primary") == "primary":
+		if not _submitters.has(item.scope):
+			_submitters[item.scope] = key
 	if element.type.is_empty():
 		item.placeholder.show()
 		return
@@ -159,10 +165,23 @@ func _activate(key: String) -> void:
 	if _applying or not _items.has(key):
 		return
 	var item: Item = _items[key]
+	if item.element.type == "Input" and _submitters.has(item.scope):
+		item = _items[_submitters[item.scope]]
 	var plan: Variant = Controls.action_for(item)
 	if plan != null:
-		var validates: bool = item.element.props.get("type", "submit") != "button"
+		var validates := _validates(item, plan)
 		await runtime.dispatch(plan, item.scope, _fields.get(item.scope, []), validates)
+
+
+func _validates(item: Item, plan: Variant) -> bool:
+	if item.element.props.get("variant", "primary") != "primary":
+		return false
+	if plan is Model.Action:
+		for step: Model.Step in plan.steps:
+			if step.name not in ["Set", "Reset", "OpenUrl"]:
+				return true
+		return false
+	return true
 
 
 func _edit(value: Variant, key: String) -> void:

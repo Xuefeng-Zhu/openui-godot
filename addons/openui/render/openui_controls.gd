@@ -1,6 +1,7 @@
 extends RefCounted
 ## Constructs native controls once and applies current component props on each frame.
 
+const Fields = preload("openui_fields.gd")
 const Item = preload("openui_render_item.gd")
 const Model = preload("../lang/openui_model.gd")
 const Runtime = preload("../lang/openui_runtime.gd")
@@ -11,17 +12,10 @@ const GAPS := {"none": 0, "xs": 4, "s": 8, "m": 12, "l": 16, "xl": 24, "2xl": 32
 
 
 static func create(item: Item, activate: Callable, edit: Callable) -> void:
+	if Fields.TYPES.has(item.element.type):
+		Fields.create(item, activate, edit)
+		return
 	match item.element.type:
-		"Input":
-			var input := LineEdit.new()
-			input.text_changed.connect(edit)
-			input.text_submitted.connect(func(_text: String) -> void: activate.call())
-			item.mount(input)
-		"Select":
-			var select := OptionButton.new()
-			select.allow_reselect = true
-			select.item_selected.connect(func(index: int) -> void: edit.call(select.get_item_metadata(index)))
-			item.mount(select)
 		"Button", "IconButton", "FollowUpItem":
 			var button := Button.new()
 			button.pressed.connect(activate)
@@ -49,23 +43,12 @@ static func create(item: Item, activate: Callable, edit: Callable) -> void:
 static func update(item: Item, runtime: Runtime, _frame_number: int) -> void:
 	var props := item.element.props
 	var kind := item.element.type
+	if Fields.TYPES.has(kind):
+		Fields.update(item, runtime)
+		return
 	if STACKS.has(kind):
 		_layout(item)
 	match kind:
-		"Input":
-			var input := item.control as LineEdit
-			_field(item, runtime, "input", "")
-			var text := Values.string(runtime.read_field(item.field, item.scope))
-			if input.text != text:
-				var caret := input.caret_column
-				input.text = text
-				input.caret_column = mini(caret, text.length())
-			input.placeholder_text = str(props.get("placeholder", ""))
-			input.secret = props.get("type") == "password"
-			input.editable = props.has("name")
-		"Select":
-			_field(item, runtime, "select", null)
-			_choices(item, runtime.read_field(item.field, item.scope))
 		"Button", "IconButton", "FollowUpItem":
 			var button := item.control as Button
 			button.text = str(props.get("label", props.get("text", props.get("name", ""))))
@@ -174,39 +157,3 @@ static func _elements(value: Variant) -> Array:
 		for child: Variant in value:
 			result.append_array(_elements(child))
 	return result
-
-
-static func _field(item: Item, runtime: Runtime, kind: String, fallback: Variant) -> void:
-	var props := item.element.props
-	item.field = Model.Field.new(str(props.get("name", "")), kind, props.get("value", fallback), props.get("rules", {}))
-	var message: String = runtime.field_errors(item.scope).get(item.field.name, "")
-	var error: Label = item.extra.get("error")
-	if error == null and not message.is_empty():
-		error = heading(item, item.shell, "error")
-		error.add_theme_color_override("font_color", Color("#e56e80"))
-	if error != null:
-		error.text = message
-		error.visible = not message.is_empty()
-
-
-static func _choices(item: Item, value: Variant) -> void:
-	var select := item.control as OptionButton
-	var props := item.element.props
-	var options: Array = [[str(props.get("placeholder", "Select…")), null]]
-	for option: Variant in props.get("items", []):
-		if option is Model.Element:
-			options.append([str(option.props.get("label", "")), option.props.get("value")])
-	if options != item.extra.get("options", []):
-		select.clear()
-		for option: Array in options:
-			select.add_item(option[0])
-			select.set_item_metadata(select.item_count - 1, option[1])
-		select.set_item_disabled(0, true)
-		item.extra.options = options
-	var selected := 0
-	for index: int in range(1, options.size()):
-		if options[index][1] == value:
-			selected = index
-			break
-	if selected != select.selected:
-		select.select(selected)
