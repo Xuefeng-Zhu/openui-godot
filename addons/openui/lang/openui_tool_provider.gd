@@ -16,24 +16,41 @@ class Reply:
 
 
 var _tools: Dictionary
+var _descriptors: Dictionary = {}
 
 
 func _init(tools: Dictionary = {}) -> void:
 	_tools = tools.duplicate()
 
 
-func register(tool: String, handler: Callable) -> void:
+## An optional prompt descriptor can include description, inputSchema, and outputSchema.
+func register(tool: String, handler: Callable, descriptor: Dictionary = {}) -> void:
 	_tools[tool] = handler
+	if descriptor.is_empty():
+		_descriptors.erase(tool)
+	else:
+		var advertised := descriptor.duplicate(true)
+		advertised.name = tool
+		_descriptors[tool] = advertised
 
 
 func unregister(tool: String) -> void:
 	_tools.erase(tool)
+	_descriptors.erase(tool)
 
 
 func names() -> PackedStringArray:
 	var available := PackedStringArray(_tools.keys())
 	available.sort()
 	return available
+
+
+## Returns registered tools in stable name order for OpenUIPrompt.generate().
+func descriptions() -> Array:
+	var result: Array = []
+	for tool: String in names():
+		result.append(_descriptors[tool].duplicate(true) if _descriptors.has(tool) else tool)
+	return result
 
 
 ## Adapter for tool and MCP failures. Arbitrary tool data, including Dictionaries
