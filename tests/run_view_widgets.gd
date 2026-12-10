@@ -2,6 +2,7 @@ extends SceneTree
 ## Exercises native widgets through their Controls and the shared runtime.
 
 const Suite = preload("fixture_suite.gd")
+const Table = preload("../addons/openui/render/openui_table.gd")
 const View = preload("../addons/openui/render/openui_view.gd")
 
 const MODAL_SOURCE := """
@@ -20,7 +21,8 @@ func _initialize() -> void:
 
 func _run() -> void:
 	var modal := await _check_modal()
-	quit(Suite.report("OpenUI native modal", modal, 8, 8))
+	var tables := await _check_table()
+	quit(Suite.report("OpenUI native modal", modal, 8, 8) | Suite.report("OpenUI native table", tables, 6, 6))
 
 
 func _mount() -> View:
@@ -72,6 +74,40 @@ func _check_modal() -> int:
 	var stayed_closed: bool = not view.control_for("root").backdrop.visible
 	view.set_response('root = Modal("Fresh response", true, [TextContent("Visible")])')
 	passed += _expect(stayed_closed and view.control_for("root").backdrop.visible, "literal dismissal lasts until a fresh response")
+	view.free()
+	return passed
+
+
+func _check_table() -> int:
+	var passed := 0
+	var view := _mount()
+	var events: Array[Dictionary] = []
+	view.action.connect(func(event: Dictionary) -> void: events.append(event))
+	var frame := view.set_response("""
+root = Table([Col("Station", ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K"]), Col("Details", [badge, text, action], "action"), Col("Count", [12, 24], "number")])
+badge = Tag("Ready")
+text = TextContent("North")
+action = Button("Open", @ToAssistant("Open station"))
+""")
+	var table := view.control_for("root") as Table
+	await process_frame
+	passed += _expect(frame.errors.is_empty() and table.data.size() == 30 and table.page_label.text == "1 / 2"
+		and table.previous.disabled and not table.next.disabled, "first page shows 10 rows")
+	var action := view.control_for("action") as Button
+	passed += _expect(view.control_for("badge") is PanelContainer and view.control_for("text") is RichTextLabel
+		and action != null and table.cell_body(7).is_ancestor_of(action), "table can render native component cells")
+	if action != null:
+		action.pressed.emit()
+	passed += _expect(events.size() == 1, "embedded Button can dispatch its action")
+	var header := table.grid.get_child(2) as Control
+	var number := table.cell_body(2).get_child(0) as Label
+	passed += _expect(is_equal_approx(header.position.x, number.get_parent().get_parent().position.x)
+		and number.horizontal_alignment == HORIZONTAL_ALIGNMENT_RIGHT, "numeric cells align with their header")
+	table.next.pressed.emit()
+	passed += _expect(table.page_label.text == "2 / 2" and table.data.size() == 3 and table.data[0] == "K"
+		and table.data[1] == null and view.control_for("action") == null and table.next.disabled, "last page pads short columns")
+	table.previous.pressed.emit()
+	passed += _expect(table.page_label.text == "1 / 2" and view.control_for("action") is Button, "previous restores the first page")
 	view.free()
 	return passed
 

@@ -4,6 +4,7 @@ extends RefCounted
 const Item = preload("openui_render_item.gd")
 const Model = preload("../lang/openui_model.gd")
 const Runtime = preload("../lang/openui_runtime.gd")
+const Table = preload("openui_table.gd")
 const Values = preload("../lang/openui_values.gd")
 
 const TYPES := ["Table", "EditableTable", "EntityList"]
@@ -22,11 +23,12 @@ static func create(item: Item, activate: Callable, edit: Callable) -> void:
 		item.extra.save = save
 		item.extra.edit = edit
 		item.mount(box)
+	elif item.element.type == "Table":
+		item.mount(Table.new())
 	else:
 		var tree := Tree.new()
 		tree.hide_root = true
 		tree.hide_folding = true
-		tree.set_column_titles_visible(item.element.type == "Table")
 		tree.custom_minimum_size = Vector2(180, 76)
 		tree.theme_changed.connect(_fit_rows.bind(tree))
 		item.mount(tree)
@@ -39,50 +41,29 @@ static func update(item: Item, runtime: Runtime) -> void:
 		_editable(item, props.get("columns", []), runtime.read_field(item.field, item.scope))
 		item.extra.save.disabled = not runtime.frame.final
 		return
-	var columns: Array = []
-	var rows: Array = []
-	var alignments: Array = []
-	if item.element.type == "EntityList":
-		columns = ["", ""]
-		for entry: Variant in [props.get("header")] + props.get("rows", []) + [props.get("footer")]:
-			if entry is Dictionary:
-				rows.append([entry.get("left"), entry.get("right")])
-		alignments = [HORIZONTAL_ALIGNMENT_LEFT, HORIZONTAL_ALIGNMENT_RIGHT]
-	else:
-		var values: Array = []
-		var length := 0
-		for column: Variant in props.get("columns", []):
-			if column is Model.Element:
-				columns.append(str(column.props.get("label", "…")))
-				var data: Variant = column.props.get("data")
-				values.append(data if data is Array else [])
-				length = maxi(length, values[-1].size())
-				alignments.append(HORIZONTAL_ALIGNMENT_RIGHT if column.props.get("type") == "number" else HORIZONTAL_ALIGNMENT_LEFT)
-		for row: int in length:
-			var cells: Array = []
-			for entries: Array in values:
-				cells.append(entries[row] if row < entries.size() else null)
-			rows.append(cells)
-	_read_only(item, columns, rows, alignments)
-
-
-static func _read_only(item: Item, columns: Array, rows: Array, alignments: Array) -> void:
-	var snapshot := [columns, rows, alignments]
-	if snapshot == item.extra.get("table"):
+	if item.element.type == "Table":
+		item.control.configure(props.get("columns", []))
 		return
-	item.extra.table = snapshot
+	var rows: Array = []
+	for entry: Variant in [props.get("header")] + props.get("rows", []) + [props.get("footer")]:
+		if entry is Dictionary:
+			rows.append([entry.get("left"), entry.get("right")])
+	_read_only(item, rows)
+
+
+static func _read_only(item: Item, rows: Array) -> void:
+	if rows == item.extra.get("table"):
+		return
+	item.extra.table = rows
 	var tree := item.control as Tree
 	tree.clear()
-	tree.columns = maxi(1, columns.size())
-	for column: int in columns.size():
-		tree.set_column_title(column, columns[column])
-		tree.set_column_title_alignment(column, alignments[column])
+	tree.columns = 2
 	var top := tree.create_item()
 	for row: Array in rows:
 		var entry := tree.create_item(top)
 		for column: int in row.size():
 			entry.set_text(column, Values.string(row[column]))
-			entry.set_text_alignment(column, alignments[column])
+			entry.set_text_alignment(column, HORIZONTAL_ALIGNMENT_RIGHT if column == 1 else HORIZONTAL_ALIGNMENT_LEFT)
 	_fit_rows(tree)
 
 
@@ -93,8 +74,6 @@ static func _fit_rows(tree: Tree) -> void:
 	var font_height := tree.get_theme_font("font").get_height(tree.get_theme_font_size("font_size"))
 	var row_height := ceili(font_height) + 2 * tree.get_theme_constant("v_separation")
 	var padding := tree.get_theme_stylebox("panel").get_minimum_size().y
-	if tree.are_column_titles_visible():
-		padding += font_height + tree.get_theme_stylebox("title_button_normal").get_minimum_size().y
 	# Tree includes the hidden root and its separation when computing its scroll range.
 	tree.custom_minimum_size.y = clampf(ceilf(padding) + row_height * (root.get_child_count() + 1), 76, 280)
 

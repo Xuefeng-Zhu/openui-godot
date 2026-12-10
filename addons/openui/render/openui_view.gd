@@ -10,6 +10,7 @@ const Item = preload("openui_render_item.gd")
 const Palette = preload("../theme/openui_theme.gd")
 const Markdown = preload("openui_markdown.gd")
 const Controls = preload("openui_controls.gd")
+const Table = preload("openui_table.gd")
 
 ## Receives the runtime's continue_conversation, open_url, and custom events.
 signal action(event: Dictionary)
@@ -164,12 +165,16 @@ func _visit(element: Model.Element, key: String, parent: Control, scope: String,
 		return
 	if item.control == null:
 		Controls.create(item, _activate.bind(key), _edit.bind(key), _open_link.bind(key))
+		if item.control is Table:
+			item.control.page_changed.connect(_refresh_table_page)
 	Controls.update(item, runtime, load_remote_images)
 	if item.field != null:
 		if not _fields.has(item.scope):
 			_fields[item.scope] = []
 		_fields[item.scope].append(item.field)
-	if item.body != null:
+	if item.control is Table:
+		_table_children(item, key)
+	elif item.body != null:
 		_children(item, key)
 	item.placeholder.visible = element.pending
 	item.control.visible = not element.pending or item.body != null
@@ -187,6 +192,27 @@ func _visit(element: Model.Element, key: String, parent: Control, scope: String,
 		item.shell.show()
 	if parent is TabContainer:
 		parent.set_tab_title(index, str(element.props.get("trigger", "…")))
+
+
+func _refresh_table_page() -> void:
+	_render(runtime.frame)
+
+
+func _table_children(item: Item, key: String) -> void:
+	var table := item.control as Table
+	for cell: int in table.data.size():
+		var elements := Controls.elements(table.data[cell])
+		if elements.is_empty():
+			continue
+		var parent := table.cell_body(cell)
+		parent.get_child(0).hide()
+		@warning_ignore("integer_division")
+		var row := table.first_row + cell / table.grid.columns
+		var column := cell % table.grid.columns
+		for index: int in elements.size():
+			var element: Model.Element = elements[index]
+			var child_key := "%s/cell:%d:%d:%s:%d" % [key, row, column, element.statement_id, index]
+			_visit(element, child_key, parent, item.scope, index + 1)
 
 
 func _children(item: Item, key: String) -> void:

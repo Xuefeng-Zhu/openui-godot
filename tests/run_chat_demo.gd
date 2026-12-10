@@ -4,6 +4,7 @@ extends SceneTree
 const Chat = preload("../examples/chat/chat.tscn")
 const ChatScript = preload("../examples/chat/chat.gd")
 const View = preload("../addons/openui/render/openui_view.gd")
+const Table = preload("../addons/openui/render/openui_table.gd")
 
 var _chat: ChatScript
 var _passed := 0
@@ -19,15 +20,13 @@ func _run() -> void:
 	await _complete_replay()
 
 	var inventory: View = _chat._views[0]
-	var table := inventory.control_for("supplies") as Tree
-	var row := table.get_root().get_first_child()
-	_check(_ready_view(inventory) and row.get_text(0) == "Field kit" and row.get_text(1) == "6",
+	var table := inventory.control_for("supplies") as Table
+	_check(_ready_view(inventory) and table.cell_body(0).get_child(0).text == "Field kit" and table.cell_body(1).get_child(0).text == "6",
 		"inventory Query rendered current game state")
 
 	(inventory.control_for("reserve") as Button).pressed.emit()
 	await inventory.runtime.wait_idle()
-	var updated := table.get_root().get_first_child()
-	_check(updated.get_text(1) == "5" and _chat._kit_count.text == "5"
+	_check(table.cell_body(1).get_child(0).text == "5" and _chat._kit_count.text == "5"
 		and _chat._reserve_count.text == "1" and inventory.runtime.frame.errors.is_empty(),
 		"Mutation changed Godot state and refreshed the inventory Query")
 
@@ -48,9 +47,9 @@ func _run() -> void:
 	submit.pressed.emit()
 	await _complete_replay()
 	var notes: View = _chat._views[2]
-	var notes_table := notes.control_for("notesTable") as Tree
+	var notes_table := notes.control_for("notesTable") as Table
 	_check(_ready_view(notes) and _chat._notes_count.text == "1"
-		and notes_table.get_root().get_first_child().get_text(1) == input.text,
+		and notes_table.cell_body(1).get_child(0).text == input.text,
 		"ToAssistant form values reached the host and rendered in a fresh Query")
 
 	(notes.control_for("briefing") as Button).pressed.emit()

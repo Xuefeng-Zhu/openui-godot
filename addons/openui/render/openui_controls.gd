@@ -112,19 +112,19 @@ static func children(item: Item) -> Dictionary:
 	match type:
 		"Form":
 			for slot: String in ["children", "fields", "buttons"]:
-				result[slot] = _elements(props.get(slot))
+				result[slot] = elements(props.get(slot))
 		"FormControl":
-			result.input = _elements(props.get("input"))
+			result.input = elements(props.get("input"))
 		"FollowUpBlock":
-			result.items = _elements(props.get("items"))
+			result.items = elements(props.get("items"))
 		_:
 			if STACKS.has(type):
 				var slot: String = STACKS[type]
-				result[slot] = _elements(props.get(slot))
+				result[slot] = elements(props.get(slot))
 			else:
 				var slots := Sections.slots(item)
 				for slot: String in slots:
-					result[slot] = _elements(slots[slot])
+					result[slot] = elements(slots[slot])
 	return result
 
 
@@ -192,13 +192,13 @@ static func _layout(item: Item) -> void:
 		item.body.add_theme_constant_override("separation", gap)
 
 
-static func _elements(value: Variant) -> Array:
+static func elements(value: Variant) -> Array:
 	if value is Model.Element:
 		return [value]
 	var result: Array = []
 	if value is Array:
 		for child: Variant in value:
-			result.append_array(_elements(child))
+			result.append_array(elements(child))
 	return result
 
 
