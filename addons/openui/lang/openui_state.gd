@@ -7,6 +7,7 @@ const Validation = preload("openui_validation.gd")
 
 var values: Dictionary
 var field_errors: Dictionary = {}
+var changed := false
 var _written := {}
 var _defaults := {}
 var _completed := {}
@@ -25,15 +26,23 @@ func apply(program: Model.Result) -> void:
 	for name: String in _defaults:
 		var has_declaration: bool = program.statements.has(name) and program.statements[name].kind == "state"
 		if not _written.has(name) and (not values.has(name) or (has_declaration and not _completed.has(name))):
-			values[name] = copy_value(_defaults[name])
-		if has_declaration and program.final:
+			_store_variable(name, _defaults[name])
+		if has_declaration and program.final and not _completed.has(name):
 			_completed[name] = true
+			changed = true
 
 
 func write(name: String, value: Variant) -> void:
 	if name.begins_with("$"):
+		changed = changed or not _written.has(name)
 		_written[name] = true
+		_store_variable(name, value)
+
+
+func _store_variable(name: String, value: Variant) -> void:
+	if not values.has(name) or values[name] != value:
 		values[name] = copy_value(value)
+		changed = true
 
 
 func reset(names: Array) -> void:
@@ -52,7 +61,10 @@ func write_field(field: Model.Field, value: Variant, scope: String) -> void:
 	else:
 		if not _forms.has(scope):
 			_forms[scope] = {}
-		_forms[scope][field.name] = _field_value(field, value)
+		var entry := _field_value(field, value)
+		if _forms[scope].get(field.name) != entry:
+			_forms[scope][field.name] = entry
+			changed = true
 
 
 func read_field(field: Model.Field, scope: String) -> Variant:
@@ -97,6 +109,27 @@ func form_state(scope: String, controls: Array) -> Dictionary:
 func stored_forms() -> Dictionary:
 	## Includes component types so hosts can persist and restore the form store.
 	return _forms.duplicate(true)
+
+
+func snapshot() -> Dictionary:
+	return {"values": values.duplicate(true), "forms": stored_forms(),
+		"written": _written.keys(), "completed": _completed.keys()}
+
+
+func restore(data: Dictionary) -> void:
+	var previous := snapshot()
+	values = data.get("values", {}).duplicate(true)
+	_forms = data.get("forms", {}).duplicate(true)
+	_written.clear()
+	for name: String in data.get("written", values.keys()):
+		if values.has(name):
+			_written[name] = true
+	_completed.clear()
+	for name: String in data.get("completed", []):
+		if values.has(name):
+			_completed[name] = true
+	field_errors.clear()
+	changed = changed or previous != snapshot()
 
 
 static func copy_value(value: Variant) -> Variant:

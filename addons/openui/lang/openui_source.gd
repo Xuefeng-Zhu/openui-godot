@@ -109,6 +109,76 @@ func message_content(source: String, final: bool = true) -> String:
 	return "\n".join(parts)
 
 
+## Reads the winning content section, its attributes, following context and end flag.
+## Plain Lang and Markdown responses have empty attributes and no end marker.
+func parse_message(source: String) -> Dictionary:
+	var message := {"content": message_content(source), "context": null, "attributes": {}, "end": false}
+	if "]]>" not in source:
+		return message
+	var context_start := -1
+	for marker: RegExMatch in _marker.search_all(source):
+		var header := marker.get_string().substr(MARKER_PREFIX.length())
+		var kind := header.get_slice("?", 0).get_slice(" ", 0)
+		if context_start >= 0:
+			message.context = _decode_context(source.substr(context_start, marker.get_start() - context_start)
+				.trim_suffix("\n").trim_suffix("\r"))
+			context_start = -1
+		match kind:
+			"content":
+				var query := header.find("?")
+				message.attributes = _read_attributes(header.substr(query + 1)) if query >= 0 else {}
+				message.context = null
+				message.end = false
+			"context":
+				context_start = marker.get_end()
+				if source.substr(context_start, 2) == "\r\n":
+					context_start += 2
+				elif source.substr(context_start, 1) == "\n":
+					context_start += 1
+			"end":
+				message.end = true
+	if context_start >= 0:
+		message.context = _decode_context(source.substr(context_start))
+	return message
+
+
+## Writes the stored-message protocol. Attribute values are URL form encoded.
+static func build_message(content: String, context: Variant = null, attributes: Dictionary = {},
+		complete: bool = false) -> String:
+	var query := PackedStringArray()
+	for key: String in attributes:
+		query.append(_encode_attribute(key) + "=" + _encode_attribute(str(attributes[key])))
+	var result := MARKER_PREFIX + "content"
+	if not query.is_empty():
+		result += "?" + "&".join(query)
+	result += "\n" + content
+	if context != null:
+		result += "\n" + MARKER_PREFIX + "context\n"
+		result += context if context is String else JSON.stringify(context, "", false, true)
+	if complete:
+		result += "\n" + MARKER_PREFIX + "end"
+	return result
+
+
+static func _read_attributes(query: String) -> Dictionary:
+	var attributes := {}
+	for pair: String in query.split("&", false):
+		var equal := pair.find("=")
+		var name := (pair if equal < 0 else pair.left(equal)).replace("+", "%20").uri_decode()
+		if not name.is_empty():
+			attributes[name] = "" if equal < 0 else pair.substr(equal + 1).replace("+", "%20").uri_decode()
+	return attributes
+
+
+static func _encode_attribute(value: String) -> String:
+	return value.uri_encode().replace("%20", "+").replace("~", "%7E").replace("%2A", "*")
+
+
+static func _decode_context(body: String) -> Variant:
+	var json := JSON.new()
+	return json.data if json.parse(body) == OK else body
+
+
 func _fence_quote(line: String, quote: String, allow: bool) -> String:
 	if quote.is_empty() and not allow:
 		return ""

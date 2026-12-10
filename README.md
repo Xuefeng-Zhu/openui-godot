@@ -172,6 +172,33 @@ component in the frame and through `errors_changed` for completed responses.
 Registration returns a Godot `Error` and rejects invalid or occupied names.
 [Signal Ridge InventorySlot](examples/chat/inventory_slot.gd)
 
+## Save and reopen a response
+
+Use `view.snapshot_state()` to copy mutable variables and scoped field values.
+The `state_changed(snapshot)` signal supplies an updated copy after the store
+changes. Call `view.restore_state(snapshot)` to update a mounted response in
+place.
+
+Save the source and the user state together using any host storage:
+
+```gdscript
+var saved := {
+	"message": view.save_message({
+		"attributes": {"library": "mission-ui"},
+		"context": {"mission": "Signal Ridge"},
+	}),
+	"state": view.snapshot_state(),
+}
+# Configure the new view with the same library, functions, and tools first.
+reopened_view.restore_message(saved.message, saved.state)
+```
+
+The message retains source content, context, attributes, and the completion
+marker. Reopened partial responses can accept more `push()` calls and finish
+with `end()`. Tool results and native Control state are transient. Use
+`OpenUISource.parse_message()` and `OpenUISource.build_message()` for the
+same framing outside a view.
+
 ## Generate a system prompt
 
 `OpenUIPrompt.generate(library, options)` follows the local lang-core generator

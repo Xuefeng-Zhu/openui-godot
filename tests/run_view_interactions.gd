@@ -5,6 +5,7 @@ const Suite = preload("fixture_suite.gd")
 const Library = preload("../addons/openui/lang/openui_library_spec.gd")
 const View = preload("../addons/openui/render/openui_view.gd")
 const Provider = preload("../addons/openui/lang/openui_tool_provider.gd")
+const Source = preload("../addons/openui/lang/openui_source.gd")
 
 signal query_replied(result: Variant)
 
@@ -37,8 +38,12 @@ func _run() -> void:
 	for failure: String in query_failures:
 		printerr("FAIL query feedback: ", failure)
 	print("OpenUI native query loading, errors, and retry: ", "passed" if query_failures.is_empty() else "failed")
+	var storage_failures := _check_storage()
+	for failure: String in storage_failures:
+		printerr("FAIL state and message storage: ", failure)
+	print("OpenUI view state and stored messages: ", "passed" if storage_failures.is_empty() else "failed")
 	var status := Suite.report("OpenUI 1.0 level 2 (native Controls)", passed, cases.size(), 12)
-	quit(status if signal_failures.is_empty() and query_failures.is_empty() else 1)
+	quit(status if signal_failures.is_empty() and query_failures.is_empty() and storage_failures.is_empty() else 1)
 
 
 func _mount() -> View:
@@ -48,6 +53,81 @@ func _mount() -> View:
 	view.functions = Suite.functions()
 	root.add_child(view)
 	return view
+
+
+func _check_storage() -> Array[String]:
+	var failures: Array[String] = []
+	var view := _mount()
+	var restored := _mount()
+	var source := Source.new()
+	var program := 'root = Stack([form])\nform = Form("mission", [callsign, note, send])\n' \
+		+ 'callsign = Input("callsign", null, $callsign)\nnote = Input("note")\nsend = Button("Send")\n' \
+		+ '$callsign = "default"\n'
+	var metadata := {"context": {"route": ["mission", "edit"]},
+		"attributes": {"library": "relay / café+*", "revision": "v1=ready"}}
+	var snapshots: Array[Dictionary] = []
+	view.state_changed.connect(func(snapshot: Dictionary) -> void: snapshots.append(snapshot))
+	view.set_response(program)
+	var callsign := view.control_for("callsign") as LineEdit
+	var note := view.control_for("note") as LineEdit
+	if callsign == null or note == null:
+		failures.append("Expected both mission fields")
+		view.free()
+		restored.free()
+		return failures
+	snapshots.clear()
+	callsign.text_changed.emit("Beacon")
+	note.text_changed.emit("Radio checked")
+	note.text_changed.emit("Radio checked")
+	Suite.compare(2, snapshots.size(), "one signal per changed value", failures)
+	var snapshot := view.snapshot_state()
+	if not snapshots.is_empty():
+		snapshots.back().values["$callsign"] = "listener mutation"
+	Suite.compare("Beacon", view.snapshot_state().values.get("$callsign"), "detached signal snapshot", failures)
+	var stored := view.save_message(metadata)
+	var parts := source.parse_message(stored)
+	Suite.compare(metadata.context, parts.context, "context", failures)
+	Suite.compare(metadata.attributes, parts.attributes, "decoded attributes", failures)
+	Suite.compare(true, parts.end, "completion flag", failures)
+	Suite.compare(program, parts.content, "exact content including trailing newline", failures)
+	Suite.compare(true, "library=relay+%2F+caf%C3%A9%2B*" in stored, "form encoding", failures)
+	var frame := restored.restore_message(stored, JSON.parse_string(JSON.stringify(snapshot)))
+	Suite.compare(true, frame.final, "restored final frame", failures)
+	var restored_callsign := restored.control_for("callsign") as LineEdit
+	var restored_note := restored.control_for("note") as LineEdit
+	Suite.compare("Beacon", restored_callsign.text if restored_callsign != null else null, "restored bound field", failures)
+	Suite.compare("Radio checked", restored_note.text if restored_note != null else null, "restored scoped field", failures)
+	Suite.compare(stored, restored.save_message(), "stored message round trip", failures)
+	if restored.begin_edit():
+		restored.push('send = Button("Transmit")')
+		restored.end()
+		var edited := source.parse_message(restored.save_message())
+		Suite.compare(true, 'send = Button("Transmit")' in edited.content, "saved edited content", failures)
+		Suite.compare(metadata.attributes, edited.attributes, "edited message attributes", failures)
+	else:
+		failures.append("Expected completed response to accept edits")
+	restored.restore_state({})
+	Suite.compare(restored_callsign, restored.control_for("callsign"), "restore retains Control", failures)
+	Suite.compare("default", restored_callsign.text if restored_callsign != null else null, "restored source default", failures)
+
+	var unfinished := Source.build_message('root = Text($title)\n$title = "par', "free text", metadata.attributes)
+	frame = restored.restore_message(unfinished)
+	Suite.compare(false, frame.final, "restored incomplete stream", failures)
+	var reopened := source.parse_message(restored.save_message())
+	Suite.compare("free text", reopened.context, "raw context", failures)
+	Suite.compare(metadata.attributes, reopened.attributes, "incomplete attributes", failures)
+	var partial_state := restored.snapshot_state()
+	restored.restore_message(unfinished, partial_state)
+	restored.push('tial"')
+	frame = restored.end()
+	Suite.compare("partial", frame.state.get("$title"), "resumed provisional default", failures)
+	Suite.compare(true, source.parse_message(restored.save_message()).end, "completed resumed stream", failures)
+	var retried := source.parse_message(stored + '\r\n]]>openui:content?library=next\r\nroot = Text("new")')
+	Suite.compare({"content": 'root = Text("new")', "context": null,
+		"attributes": {"library": "next"}, "end": false}, retried, "last attempt wins", failures)
+	view.free()
+	restored.free()
+	return failures
 
 
 func _replay(case_id: String) -> Array[String]:

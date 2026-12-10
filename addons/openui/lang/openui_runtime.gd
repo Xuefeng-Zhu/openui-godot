@@ -15,6 +15,7 @@ const Diagnostic = preload("openui_error.gd")
 signal frame_changed(result: Model.Result)
 signal errors_changed(errors: Array[Dictionary])
 signal action_emitted(event: Dictionary)
+signal state_changed(snapshot: Dictionary)
 
 var parser: Parser
 var frame: Model.Result
@@ -151,6 +152,19 @@ func form_values() -> Dictionary:
 	return _state.stored_forms()
 
 
+## Copies mutable variables and scoped field values for persistence.
+func snapshot_state() -> Dictionary:
+	return _state.snapshot()
+
+
+## Replaces the user state, then resolves the current program and tool arguments.
+func restore_state(snapshot: Dictionary) -> Model.Result:
+	_state.restore(snapshot)
+	if _program != null:
+		_state.apply(_program)
+	return _update()
+
+
 ## Executes one action plan with the triggering component's nearest form scope.
 ## Pass the rendered form controls to include current values and validate on submit.
 func dispatch(action: Variant, scope: String = "", fields: Array = [], validate: bool = true) -> bool:
@@ -235,6 +249,7 @@ func _tool_arguments(call: Dictionary, statement_id: String) -> Dictionary:
 
 func _render() -> void:
 	if _program == null:
+		_publish_state()
 		return
 	var errors := _tools.errors()
 	errors.append_array(_action_errors)
@@ -244,6 +259,13 @@ func _render() -> void:
 	frame_changed.emit(updated)
 	if frame == updated and updated.final:
 		_publish_errors(updated.errors)
+	_publish_state()
+
+
+func _publish_state() -> void:
+	if _state.changed:
+		_state.changed = false
+		state_changed.emit(_state.snapshot())
 
 
 func _update_frame_errors() -> void:

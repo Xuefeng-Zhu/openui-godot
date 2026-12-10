@@ -8,6 +8,8 @@ const Provider = preload("../lang/openui_tool_provider.gd")
 const Library = preload("../lang/openui_library_spec.gd")
 const Model = preload("../lang/openui_model.gd")
 const Schema = preload("../lang/openui_schema.gd")
+const Source = preload("../lang/openui_source.gd")
+const State = preload("../lang/openui_state.gd")
 const Diagnostic = preload("../lang/openui_error.gd")
 const Item = preload("openui_render_item.gd")
 const Palette = preload("../theme/openui_theme.gd")
@@ -18,6 +20,8 @@ const Table = preload("openui_table.gd")
 ## Receives the runtime's continue_conversation, open_url, and custom events.
 signal action(event: Dictionary)
 signal errors_changed(errors: Array[Dictionary])
+## Receives a copy of the variable and field stores when they change.
+signal state_changed(snapshot: Dictionary)
 
 enum PendingPlaceholder { OMIT, SHIMMER }
 
@@ -74,6 +78,7 @@ var _pushing := false
 var _pending_frame: Model.Result
 var _editing := false
 var _edit_patch := ""
+var _message_metadata: Dictionary = {}
 var _query_feedback: VBoxContainer
 var _query_status_rows: Dictionary = {}
 var _render_errors: Array[Dictionary] = []
@@ -102,6 +107,8 @@ func push(chunk: String) -> Model.Result:
 		return runtime.frame
 	if runtime.frame == null or runtime.frame.final:
 		_reset_modal_dismissals()
+	if runtime.frame != null and runtime.frame.final:
+		_message_metadata.clear()
 	_pushing = true
 	var frame := runtime.push(chunk)
 	_pushing = false
@@ -112,6 +119,7 @@ func push(chunk: String) -> Model.Result:
 func begin_response() -> void:
 	cancel_edit()
 	_ensure_runtime()
+	_message_metadata.clear()
 	_reset_modal_dismissals()
 	_clear_pending_frame()
 	runtime.begin_response()
@@ -140,6 +148,8 @@ func end() -> Model.Result:
 		cancel_edit()
 		if patch.strip_edges().is_empty():
 			return runtime.frame
+		var message := _message_parts(runtime.frame.source)
+		_message_metadata = {"context": message.context, "attributes": message.attributes}
 		runtime.apply_patch(patch)
 		return runtime.start()
 	return runtime.end()
@@ -149,6 +159,7 @@ func end() -> Model.Result:
 func set_response(source: String) -> Model.Result:
 	cancel_edit()
 	_ensure_runtime()
+	_message_metadata.clear()
 	_reset_modal_dismissals()
 	runtime.load_source(source)
 	return runtime.start()
@@ -156,7 +167,15 @@ func set_response(source: String) -> Model.Result:
 
 ## Clears the current tree, user state, and running tools.
 func reset() -> void:
+	var had_state := runtime != null and snapshot_state() != State.new().snapshot()
+	_clear_response()
+	if had_state:
+		state_changed.emit(snapshot_state())
+
+
+func _clear_response() -> void:
 	cancel_edit()
+	_message_metadata.clear()
 	_clear_pending_frame()
 	_detach_runtime()
 	for item: Item in _items.values():
@@ -170,6 +189,45 @@ func reset() -> void:
 		_query_feedback.queue_free()
 		_query_feedback = null
 	_query_status_rows.clear()
+
+
+## Copies the current response's variables and scoped fields for storage.
+func snapshot_state() -> Dictionary:
+	return runtime.snapshot_state() if runtime != null else State.new().snapshot()
+
+
+## Restores a snapshot and updates mounted Controls in place.
+func restore_state(snapshot: Dictionary) -> Model.Result:
+	_ensure_runtime()
+	return runtime.restore_state(snapshot)
+
+
+## Stores the displayed source and stream completion flag. Optional metadata
+## keys context and attributes override any metadata read from the response.
+func save_message(metadata: Dictionary = {}) -> String:
+	var frame := runtime.frame if runtime != null else null
+	var message := _message_parts(frame.source if frame != null else "")
+	return Source.build_message(message.content, metadata.get("context", message.context),
+		metadata.get("attributes", message.attributes), frame != null and frame.final)
+
+
+## Restores a saved response with the host's configured library and tools.
+## Incomplete messages can accept more push() calls before end().
+func restore_message(stored: String, snapshot: Dictionary = {}) -> Model.Result:
+	var message := Source.new().parse_message(stored)
+	reset()
+	restore_state(snapshot)
+	if message.end:
+		return set_response(stored)
+	_message_metadata = {"context": message.context, "attributes": message.attributes}
+	return push(message.content)
+
+
+func _message_parts(source: String) -> Dictionary:
+	var parts := Source.new().parse_message(source)
+	if not _message_metadata.is_empty() and parts.context == null and parts.attributes.is_empty() and not parts.end:
+		parts.merge(_message_metadata, true)
+	return parts
 
 
 ## Returns the primary native Control for the first occurrence of a statement.
@@ -190,10 +248,11 @@ func _ensure_runtime() -> void:
 	runtime.frame_changed.connect(_on_frame_changed)
 	runtime.action_emitted.connect(action.emit)
 	runtime.errors_changed.connect(errors_changed.emit)
+	runtime.state_changed.connect(state_changed.emit)
 
 
 func _exit_tree() -> void:
-	reset()
+	_clear_response()
 
 
 func _detach_runtime() -> void:
@@ -202,6 +261,7 @@ func _detach_runtime() -> void:
 	runtime.frame_changed.disconnect(_on_frame_changed)
 	runtime.action_emitted.disconnect(action.emit)
 	runtime.errors_changed.disconnect(errors_changed.emit)
+	runtime.state_changed.disconnect(state_changed.emit)
 	runtime.stop()
 	runtime = null
 

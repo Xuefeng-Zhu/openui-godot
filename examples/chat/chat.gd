@@ -281,7 +281,7 @@ func _tick() -> void:
 		_offset += 1
 
 
-func _finish(text: String) -> void:
+func _finish(_text: String) -> void:
 	_diagnostics = _active.runtime.frame.errors
 	var status := _mode_label()
 	if _active.runtime.frame.root == null:
@@ -290,7 +290,7 @@ func _finish(text: String) -> void:
 		status = "Response incomplete"
 	else:
 		if _live:
-			_messages.append({"role": "assistant", "content": _active.runtime.frame.source if _edit_turn else text})
+			_messages.append({"role": "assistant", "content": _active.save_message()})
 		if not _diagnostics.is_empty():
 			status = "%d OpenUI diagnostics" % _diagnostics.size()
 	_set_idle(status)
