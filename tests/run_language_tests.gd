@@ -24,6 +24,7 @@ func _run() -> void:
 		_partial_string, _partial_call, _forward_reference, _pending_duplicate, _split_boundaries,
 		_persistent_defaults, _default_library, _tool_dependencies, _stale_query, _query_cycle,
 		_mutation_in_flight, _action_capture, _form_validation, _error_signals, _nesting_limit,
+		_prune_tools_in_edit,
 	]
 	var passed := 0
 	for test: Callable in tests:
@@ -33,11 +34,33 @@ func _run() -> void:
 			passed += 1
 		else:
 			printerr("FAIL %s\n  %s" % [test.get_method(), "\n  ".join(_failures)])
-	quit(Suite.report("OpenUI language tests", passed, tests.size(), 15))
+	quit(Suite.report("OpenUI language tests", passed, tests.size(), 16))
 
 
 func _expect(actual: Variant, expected: Variant, label: String) -> void:
 	Suite.compare(expected, actual, label, _failures)
+
+
+func _prune_tools_in_edit() -> void:
+	var parser := Parser.new(_library)
+	var source := """root = Stack([oldPanel, title, action])
+oldPanel = Text(oldQuery.data)
+oldQuery = Query("old", oldArgs)
+oldArgs = {}
+$unusedTool = Mutation("unused", {})
+title = Text(keptQuery.data)
+keptQuery = Query("read", input.data)
+input = Query("input", {})
+action = Button("Run", @Run(keptMutation))
+keptMutation = Mutation("save", args)
+args = {value: "yes"}
+$draft = "saved"
+"""
+	var edited := parser.parse(parser.merge(source, "root = Stack([title, action])"))
+	_expect(edited.statements.keys(), ["root", "title", "keptQuery", "input", "action",
+		"keptMutation", "args", "$draft"], "edit retains reachable tools, their inputs, and state")
+	var no_root := parser.parse(parser.merge(source, "root = null"))
+	_expect(no_root.statements.size(), 11, "merge skips pruning without an explicit root")
 
 
 func _partial_string() -> void:

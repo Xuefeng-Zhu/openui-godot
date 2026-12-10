@@ -35,6 +35,34 @@ func _run() -> void:
 	_check(inventory.control_for("reservedKits").get_child(0).text == "Kits reserved  ·  1",
 		"custom component updates when the Query changes its props")
 
+	var lookup_calls: Array[Dictionary] = []
+	inventory.tools.register("relay_inventory", func(args: Dictionary) -> Dictionary:
+		lookup_calls.append(args)
+		return _chat._data._inventory(args))
+	var filter := inventory.control_for("filterNote") as LineEdit
+	filter.text = "Mast supplies"
+	filter.text_changed.emit(filter.text)
+	var title := inventory.control_for("heading")
+	var prior_frame := inventory.runtime.frame
+	var prior_render := inventory._frame_number
+	var summarize := inventory.control_for("summarize") as Button
+	summarize.pressed.emit()
+	_chat._tick()
+	_check(_chat._active == inventory and _chat._views.size() == 1 and inventory.runtime.frame == prior_frame
+		and inventory._frame_number == prior_render and inventory.control_for("heading") == title,
+		"patch deltas leave the original inventory mounted")
+	_chat._stop.pressed.emit()
+	_check(inventory.runtime.frame == prior_frame and _chat._retry_button.visible,
+		"stopping an edit discards the buffered patch")
+	_chat._retry_button.pressed.emit()
+	await _complete_replay()
+	_check(_ready_view(inventory) and inventory._frame_number == prior_render + 1
+		and inventory.runtime.frame.statements.heading.source.contains("Inventory summary"),
+		"edit retry changes the panel in one render on the same view")
+	_check(inventory.control_for("filterNote") == filter and filter.text == "Mast supplies"
+		and inventory.control_for("supplies") == table and table.cell_body(1).get_child(0).text == "5"
+		and lookup_calls.is_empty(), "edit retains user input and unchanged query data without refetch")
+
 	(inventory.control_for("briefing") as Button).pressed.emit()
 	await _complete_replay()
 	var briefing: View = _chat._views[1]
@@ -94,8 +122,8 @@ func _run() -> void:
 	_check(_ready_view(partial) and partial.control_for("supplies") is Table
 		and not _chat._retry_button.visible, "Retry completes the original request")
 
-	print("OpenUI offline chat demo: %d/14 passed" % _passed)
-	quit(0 if _passed == 14 else 1)
+	print("OpenUI offline chat demo: %d/18 passed" % _passed)
+	quit(0 if _passed == 18 else 1)
 
 
 func _complete_replay() -> void:

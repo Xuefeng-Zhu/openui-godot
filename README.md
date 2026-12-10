@@ -84,6 +84,21 @@ the error and `retry_available` lets the host offer a retry. When the user
 retries, call `start()` with the same messages, view, and request options.
 The chat demo exposes **Stop** during a request and **Retry** after a stop or failure.
 
+## Edit a mounted response
+
+Call `view.begin_edit()` on a completed response, send the patch through
+`view.push()`, and commit it with `view.end()`. The completed UI remains
+interactive while the patch streams. An edit merges statements by name and
+keeps state declarations and the statements reachable from `root`. Matching
+native Controls, entered field values, and unchanged query results carry over.
+Call `view.cancel_edit()` to discard a buffered patch.
+
+For Chat Completions, generate a prompt with `{"editMode": true}`, include the
+current program in the request, and pass `true` as the fourth argument to
+`client.start(messages, view, options, true)`. Failure and cancellation discard
+the patch. In the offline chat demo, type in **Add a filter note** on the
+inventory panel, then choose **Summarize panel** to see the edit in place.
+
 | Preset | Base URL |
 | --- | --- |
 | `OpenUIClient.NEBIUS` | `https://api.tokenfactory.nebius.com/v1` |
@@ -176,15 +191,15 @@ and fake transports. [Godot tests workflow](.github/workflows/test.yml)
 | --- | ---: |
 | OpenUI Lang 1.0 level 1 | 59/59 |
 | Level 2 runtime interactions | 12/12 |
-| Language regression tests | 15/15 |
+| Language regression tests | 16/16 |
 | Level 2 native Control interactions | 12/12 |
 | Native field submission and selection | Passed |
 | Retained nodes, pending placeholders, streaming animation, and Markdown links | 14/14 |
 | Streamed bundled examples | 6/6 |
 | Standalone native component signatures | 84/84 |
-| SSE client with fake transport | 9/9 |
+| SSE client with fake transport | 13/13 |
 | LibrarySpec prompt generation | 6/6 |
-| Offline chat interactions, scroll following, and retry | 14/14 |
+| Offline chat interactions, edits, scroll following, and retry | 18/18 |
 | Native modal overlay | 8/8 |
 | Native table | 6/6 |
 | Native date picker | 7/7 |

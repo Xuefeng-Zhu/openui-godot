@@ -57,6 +57,8 @@ var _frame_number := 0
 var _applying := false
 var _pushing := false
 var _pending_frame: Model.Result
+var _editing := false
+var _edit_patch := ""
 
 
 func _ready() -> void:
@@ -73,9 +75,13 @@ func _apply_theme() -> void:
 		_render(runtime.frame)
 
 
-## Appends a streamed chunk. The first push after end starts a fresh response.
+## Appends a streamed chunk. During an edit, returns the mounted frame unchanged.
+## Otherwise, the first push after end starts a fresh response.
 func push(chunk: String) -> Model.Result:
 	_ensure_runtime()
+	if _editing:
+		_edit_patch += chunk
+		return runtime.frame
 	if runtime.frame == null or runtime.frame.final:
 		_reset_modal_dismissals()
 	_pushing = true
@@ -86,20 +92,44 @@ func push(chunk: String) -> Model.Result:
 
 ## Begins a fresh stream while keeping the view's stored user state.
 func begin_response() -> void:
+	cancel_edit()
 	_ensure_runtime()
 	_reset_modal_dismissals()
 	_clear_pending_frame()
 	runtime.begin_response()
 
 
-## Finalizes the stream and starts its tools.
+## Starts buffering a patch against a completed, mounted response.
+func begin_edit() -> bool:
+	if runtime == null or runtime.frame == null or not runtime.frame.final or runtime.frame.root == null:
+		return false
+	_editing = true
+	_edit_patch = ""
+	return true
+
+
+## Discards a pending edit and leaves the mounted response active.
+func cancel_edit() -> void:
+	_editing = false
+	_edit_patch = ""
+
+
+## Finalizes a response or merges a buffered edit, then enables tools.
 func end() -> Model.Result:
 	_ensure_runtime()
+	if _editing:
+		var patch := _edit_patch
+		cancel_edit()
+		if patch.strip_edges().is_empty():
+			return runtime.frame
+		runtime.apply_patch(patch)
+		return runtime.start()
 	return runtime.end()
 
 
 ## Mounts a complete response and starts its tools. User state persists until reset.
 func set_response(source: String) -> Model.Result:
+	cancel_edit()
 	_ensure_runtime()
 	_reset_modal_dismissals()
 	runtime.load_source(source)
@@ -108,6 +138,7 @@ func set_response(source: String) -> Model.Result:
 
 ## Clears the current tree, user state, and running tools.
 func reset() -> void:
+	cancel_edit()
 	_clear_pending_frame()
 	_detach_runtime()
 	for item: Item in _items.values():

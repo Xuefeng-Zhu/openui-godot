@@ -3,6 +3,7 @@ extends Control
 
 const Client = preload("../../addons/openui/llm/openui_client.gd")
 const Prompt = preload("../../addons/openui/llm/openui_prompt.gd")
+const Source = preload("../../addons/openui/lang/openui_source.gd")
 const View = preload("../../addons/openui/render/openui_view.gd")
 const Library = preload("../../addons/openui/lang/openui_library.gd")
 const InventorySlot = preload("inventory_slot.gd")
@@ -39,6 +40,7 @@ var _messages: Array[Dictionary] = []
 var _views: Array[View] = []
 var _active: View
 var _retry_view: View
+var _edit_turn := false
 var _replay_key := ""
 var _error_label: Label
 var _diagnostics: Array[Dictionary] = []
@@ -84,15 +86,7 @@ func _ready() -> void:
 	scrollbar.value_changed.connect(_on_scroll_value_changed)
 
 	if _live:
-		var system := Prompt.generate(_library, {
-			"tools": _data.tools.descriptions(),
-			"additionalRules": [
-				"The host is the Signal Ridge relay outpost. Use relay_inventory for supply counts.",
-				"Use reserve_field_kit for the Reserve kit action and refresh the inventory Query afterward.",
-				"Use relay_notes to read field notes. To collect a new field note, create a Form named field_note with one Input named note and an @ToAssistant submit button.",
-			],
-		})
-		_messages.append({"role": "system", "content": system})
+		_messages.append({"role": "system", "content": _system_prompt()})
 	_status.text = _mode_label()
 	_update_send(_composer.text)
 	if not _live and start_with_replay:
@@ -131,29 +125,38 @@ func _submit(text: String) -> void:
 	_ask(message)
 
 
-func _ask(message: String, event: Dictionary = {}) -> void:
+func _ask(message: String, event: Dictionary = {}, edit_view: View = null) -> void:
 	if _active != null or message.strip_edges().is_empty():
 		return
 	if _live and _retry_view != null:
 		_messages.pop_back()
-	_following = true
+	_edit_turn = edit_view != null
+	if not _edit_turn:
+		_following = true
 	_add_user_message(message)
-	_active = _add_answer()
+	_active = edit_view if _edit_turn else _add_answer()
 	_retry_view = null
 	_error_label = null
 	if _live:
 		_messages.append({"role": "user", "content": _message_for_model(message, event)})
 	else:
-		_replay_key = _select_replay(message, event)
+		_replay_key = "inventory_edit" if _edit_turn else _select_replay(message, event)
 	_start_answer()
 
 
 func _start_answer() -> void:
-	_status.text = "Streaming response…"
+	_status.text = "Editing response…" if _edit_turn else "Streaming response…"
 	_update_send(_composer.text)
 	_schedule_scroll()
 	if _live:
-		var code := _client.start(_messages, _active, {"max_tokens": 850})
+		var messages := _messages
+		if _edit_turn:
+			messages = _messages.duplicate()
+			messages[0] = {"role": "system", "content": _system_prompt(true)}
+			var current := Source.new().message_content(_active.runtime.frame.source)
+			messages[-1] = {"role": "user", "content": "%s\n\nCurrent OpenUI program\n%s" % [
+				_messages[-1].content, current]}
+		var code := _client.start(messages, _active, {"max_tokens": 850}, _edit_turn)
 		if code != OK:
 			_fail("Could not start the request (%s)." % error_string(code))
 	else:
@@ -162,7 +165,12 @@ func _start_answer() -> void:
 		if _chunks.is_empty():
 			_fail("This replay could not be loaded.")
 			return
-		_active.begin_response()
+		if _edit_turn:
+			if not _active.begin_edit():
+				_fail("Could not edit this response.")
+				return
+		else:
+			_active.begin_response()
 		_timer.start()
 
 
@@ -202,21 +210,36 @@ func _add_answer() -> View:
 	response.library = _library
 	response.tools = _data.tools
 	response.load_remote_images = _live
-	response.action.connect(_on_view_action)
+	response.action.connect(_on_view_action.bind(response))
 	response.minimum_size_changed.connect(_schedule_scroll)
 	_transcript.add_child(response)
 	_views.append(response)
 	return response
 
 
-func _on_view_action(event: Dictionary) -> void:
+func _on_view_action(event: Dictionary, response: View) -> void:
 	if _active != null or event.type != "continue_conversation":
 		return
 	if event.get("formName") == "field_note":
 		var values: Dictionary = event.formState.get("field_note", {})
 		var note: Dictionary = values.get("note", {})
 		_data.record_note(str(note.get("value", "")))
-	_ask(str(event.humanFriendlyMessage), event)
+	var context: Variant = event.get("params", {}).get("context")
+	var edit_view := response if context is Dictionary and context.get("route") == "edit_inventory" else null
+	_ask(str(event.humanFriendlyMessage), event, edit_view)
+
+
+func _system_prompt(edit: bool = false) -> String:
+	return Prompt.generate(_library, {
+		"tools": _data.tools.descriptions(),
+		"editMode": edit,
+		"additionalRules": [
+			"The host is the Signal Ridge relay outpost. Use relay_inventory for supply counts.",
+			"Use reserve_field_kit for the Reserve kit action and refresh the inventory Query afterward.",
+			"Show a filter note input and a button to summarize the inventory via @ToAssistant(\"Summarize this inventory panel\", {route: \"edit_inventory\"}). When editing, keep the existing input and inventory query.",
+			"Use relay_notes to read field notes. To collect a new field note, create a Form named field_note with one Input named note and an @ToAssistant submit button.",
+		],
+	})
 
 
 func _message_for_model(message: String, event: Dictionary) -> String:
@@ -267,7 +290,7 @@ func _finish(text: String) -> void:
 		status = "Response incomplete"
 	else:
 		if _live:
-			_messages.append({"role": "assistant", "content": text})
+			_messages.append({"role": "assistant", "content": _active.runtime.frame.source if _edit_turn else text})
 		if not _diagnostics.is_empty():
 			status = "%d OpenUI diagnostics" % _diagnostics.size()
 	_set_idle(status)
@@ -293,6 +316,7 @@ func _cancel() -> void:
 		_client.cancel()
 	else:
 		_timer.stop()
+		_active.cancel_edit()
 		_active.flush_pending_render()
 		_stopped()
 

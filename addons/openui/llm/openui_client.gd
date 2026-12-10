@@ -67,7 +67,9 @@ func is_streaming() -> bool:
 
 ## Optionally mount the response in a view. The caller owns and mounts the view.
 ## Pass extra request fields such as max_tokens through options.
-func start(messages: Array[Dictionary], view: View = null, options: Dictionary = {}) -> Error:
+## Set edit to buffer the response as a patch to the view's completed program.
+func start(messages: Array[Dictionary], view: View = null, options: Dictionary = {},
+		edit: bool = false) -> Error:
 	if is_streaming():
 		return ERR_BUSY
 	var address := _address.search(base_url.strip_edges())
@@ -96,6 +98,9 @@ func start(messages: Array[Dictionary], view: View = null, options: Dictionary =
 	if result != OK:
 		transport.close()
 		return result
+	if edit and (not is_instance_valid(view) or not view.begin_edit()):
+		transport.close()
+		return ERR_INVALID_PARAMETER
 
 	_transport = transport
 	_view = view
@@ -106,7 +111,7 @@ func start(messages: Array[Dictionary], view: View = null, options: Dictionary =
 	_error_body.clear()
 	_last_activity = Time.get_ticks_msec()
 	set_process(true)
-	if is_instance_valid(view):
+	if is_instance_valid(view) and not edit:
 		view.begin_response()
 	return OK
 
@@ -120,6 +125,8 @@ func cancel() -> void:
 
 func _exit_tree() -> void:
 	if is_streaming():
+		if is_instance_valid(_view):
+			_view.cancel_edit()
 		_close()
 
 
@@ -211,6 +218,7 @@ func _keep_partial() -> void:
 	var view := _view
 	_close()
 	if is_instance_valid(view):
+		view.cancel_edit()
 		view.flush_pending_render()
 
 

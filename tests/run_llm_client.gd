@@ -116,17 +116,38 @@ func _run() -> void:
 		and not _view.runtime.frame.final and _view.control_for("root").text.contains("Old version")
 		and _retries == 5, "network failure preserves partial UI and signals retry")
 
-	print("OpenUI Chat Completions client: %d/9 passed" % _passed)
-	quit(0 if _passed == 9 else 1)
+	_view.set_response('root = Stack([title, input])\ntitle = TextContent("Before")\ninput = Input("note")')
+	var before := _view.runtime.frame
+	var input := _view.control_for("input")
+	var patch := 'title = TextContent("After")'
+	_begin([{"status": 200, "bytes": _chunk(patch).to_utf8_buffer()}], _view, true)
+	_drain()
+	_check(_view.runtime.frame == before and _view.control_for("title").text.contains("Before"),
+		"edit events stay buffered until completion")
+	_client.cancel()
+	_check(_view.runtime.frame == before, "cancelled edit retains the completed frame")
+	_begin([{"status": 200, "bytes": _chunk(patch).to_utf8_buffer(), "error": "Edit connection lost"}], _view, true)
+	_drain()
+	_check(_view.runtime.frame == before and _errors.back().message == "Edit connection lost",
+		"failed edit retains the completed frame")
+	_begin([{"status": 200, "bytes": (_chunk(patch) + "data: [DONE]\n\n").to_utf8_buffer()}],
+		_view, true)
+	_drain()
+	_check(_completed[-1] == patch and _view.runtime.frame.final
+		and _view.control_for("title").text.contains("After") and _view.control_for("input") == input,
+		"completed edit merges once into the mounted view")
+
+	print("OpenUI Chat Completions client: %d/13 passed" % _passed)
+	quit(0 if _passed == 13 else 1)
 
 
-func _begin(packets: Array[Dictionary], view: View = null) -> void:
+func _begin(packets: Array[Dictionary], view: View = null, edit: bool = false) -> void:
 	_fake = FakeTransport.new()
 	_fake.packets = packets
 	_client.transport_factory = func() -> FakeTransport: return _fake
 	var messages: Array[Dictionary] = [{"role": "assistant", "content":
 		"]]>openui:content\nEarlier\n]]>openui:context\n{}\n]]>openui:end"}]
-	var code := _client.start(messages, view, {"max_tokens": 120})
+	var code := _client.start(messages, view, {"max_tokens": 120}, edit)
 	if code != OK:
 		push_error("Could not start fake request (%s)" % error_string(code))
 	_client.set_process(false)

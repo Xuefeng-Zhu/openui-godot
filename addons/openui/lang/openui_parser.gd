@@ -70,7 +70,7 @@ func parse(source: String) -> Model.Result:
 		scanned.incomplete, true, "", scanned.depth_exceeded, {})
 
 
-## Merges a complete edit response by statement name and prunes unreachable values.
+## Merges a complete edit response and prunes unreachable values and tools.
 func merge(current: String, patch: String) -> String:
 	var old := _collect(_syntax.scan(_source.prepare(current)))
 	var changed := _collect(_syntax.scan(_source.prepare(patch)))
@@ -85,7 +85,7 @@ func merge(current: String, patch: String) -> String:
 		var refs := {}
 		for name: String in old:
 			refs[name] = Dependencies.references(old[name].expression)
-		kept = Dependencies.reachable(old, "root", refs).reached
+		kept = Dependencies.reachable(old, "root", refs, true).reached
 	var lines := PackedStringArray()
 	for name: String in old:
 		if kept.has(name):

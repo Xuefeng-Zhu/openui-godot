@@ -43,12 +43,14 @@ static func references(expression: Dictionary) -> Array[String]:
 	return names
 
 
-static func reachable(statements: Dictionary, entry: String, refs: Dictionary) -> Dictionary:
+static func reachable(statements: Dictionary, entry: String, refs: Dictionary,
+		for_merge: bool = false) -> Dictionary:
 	var roots: Array[String] = []
 	if not entry.is_empty():
 		roots.append(entry)
 	for name: String in statements:
-		if statements[name].kind != "value" and name != entry:
+		var kind: String = statements[name].kind
+		if name != entry and (kind == "state" or (not for_merge and kind != "value")):
 			roots.append(name)
 	var reached := {}
 	var active := {}
@@ -68,7 +70,10 @@ static func reachable(statements: Dictionary, entry: String, refs: Dictionary) -
 			pending.append([name, true])
 			var children: Array[String] = []
 			for target: String in refs[name]:
-				if not target.begins_with("$") and (not statements.has(target) or statements[target].kind == "value"):
+				if for_merge and statements.has(target):
+					children.append(target)
+				elif not for_merge and not target.begins_with("$") \
+						and (not statements.has(target) or statements[target].kind == "value"):
 					children.append(target)
 			_enqueue(pending, children)
 	return {"reached": reached, "unresolved": unresolved}
