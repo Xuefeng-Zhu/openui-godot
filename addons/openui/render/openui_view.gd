@@ -7,6 +7,7 @@ const Provider = preload("../lang/openui_tool_provider.gd")
 const Library = preload("../lang/openui_library_spec.gd")
 const Model = preload("../lang/openui_model.gd")
 const Item = preload("openui_render_item.gd")
+const Markdown = preload("openui_markdown.gd")
 const Controls = preload("openui_controls.gd")
 
 ## Receives the runtime's continue_conversation, open_url, and custom events.
@@ -17,6 +18,8 @@ signal errors_changed(errors: Array[Dictionary])
 var tools: Provider = Provider.new()
 var library: Library
 var functions: Dictionary = {}
+## Disable automatic HTTP requests when previewing offline or running tests.
+var load_remote_images := true
 var runtime: Runtime
 
 var _items: Dictionary = {}
@@ -130,11 +133,14 @@ func _visit(element: Model.Element, key: String, parent: Control, scope: String,
 		if not _submitters.has(item.scope):
 			_submitters[item.scope] = key
 	if element.type.is_empty():
+		item.shell.show()
 		item.placeholder.show()
+		if parent is TabContainer:
+			parent.set_tab_title(index, "…")
 		return
 	if item.control == null:
-		Controls.create(item, _activate.bind(key), _edit.bind(key))
-	Controls.update(item, runtime, _frame_number)
+		Controls.create(item, _activate.bind(key), _edit.bind(key), _open_link.bind(key))
+	Controls.update(item, runtime, load_remote_images)
 	if item.field != null:
 		if not _fields.has(item.scope):
 			_fields[item.scope] = []
@@ -143,6 +149,14 @@ func _visit(element: Model.Element, key: String, parent: Control, scope: String,
 		_children(item, key)
 	item.placeholder.visible = element.pending
 	item.control.visible = not element.pending or item.body != null
+	if element.type == "Callout":
+		item.shell.visible = not element.props.has("visible") or bool(runtime.read(element.props.visible))
+	elif element.type == "Modal":
+		item.shell.visible = bool(runtime.read(element.props.get("open", true)))
+	else:
+		item.shell.show()
+	if parent is TabContainer:
+		parent.set_tab_title(index, str(element.props.get("trigger", "…")))
 
 
 func _children(item: Item, key: String) -> void:
@@ -190,6 +204,20 @@ func _edit(value: Variant, key: String) -> void:
 	var item: Item = _items[key]
 	if item.field != null:
 		runtime.write_field(item.field, value, item.scope)
+	elif item.element.type == "Modal":
+		var binding: Variant = item.element.props.get("open")
+		if binding is Model.Binding:
+			runtime.set_state(binding.name, value)
+		else:
+			item.shell.hide()
+
+
+func _open_link(meta: Variant, key: String) -> void:
+	if _applying or not _items.has(key) or not meta is String or not Markdown.safe_link(meta):
+		return
+	var item: Item = _items[key]
+	var plan := Model.Action.new([Model.Step.new("OpenUrl", [meta])])
+	await runtime.dispatch(plan, item.scope, _fields.get(item.scope, []), false)
 
 
 static func _remove(item: Item) -> void:

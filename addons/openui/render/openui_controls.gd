@@ -1,21 +1,40 @@
 extends RefCounted
 ## Constructs native controls once and applies current component props on each frame.
 
+const Sections = preload("openui_sections.gd")
+const Text = preload("openui_text.gd")
+const Tables = preload("openui_tables.gd")
+const Chart = preload("openui_chart.gd")
 const Fields = preload("openui_fields.gd")
 const Item = preload("openui_render_item.gd")
 const Model = preload("../lang/openui_model.gd")
 const Runtime = preload("../lang/openui_runtime.gd")
 const Values = preload("../lang/openui_values.gd")
 
+const CHARTS := ["BarChart", "LineChart", "AreaChart", "RadarChart", "HorizontalBarChart",
+	"PieChart", "RadialChart", "SingleStackedBarChart", "ScatterChart"]
 const STACKS := {"Stack": "children", "Card": "children", "Buttons": "buttons"}
 const GAPS := {"none": 0, "xs": 4, "s": 8, "m": 12, "l": 16, "xl": 24, "2xl": 32}
 
 
-static func create(item: Item, activate: Callable, edit: Callable) -> void:
+static func create(item: Item, activate: Callable, edit: Callable, open_link: Callable) -> void:
 	if Fields.TYPES.has(item.element.type):
 		Fields.create(item, activate, edit)
 		return
-	match item.element.type:
+	var kind := item.element.type
+	if kind in Text.TYPES:
+		Text.create(item, open_link)
+		return
+	if kind in CHARTS:
+		item.mount(Chart.new())
+		return
+	if kind in Tables.TYPES:
+		Tables.create(item, activate, edit)
+		return
+	if Sections.handles(kind):
+		Sections.create(item, activate, edit, open_link)
+		return
+	match kind:
 		"Button", "IconButton", "FollowUpItem":
 			var button := Button.new()
 			button.pressed.connect(activate)
@@ -30,21 +49,33 @@ static func create(item: Item, activate: Callable, edit: Callable) -> void:
 			item.mount(box, box)
 			if item.element.type == "FormControl":
 				heading(item, box, "caption")
-		"Text", "TextContent", "Tag", "Label":
-			item.mount(new_label())
 		"Separator":
-			item.mount(HSeparator.new())
+			item.mount(VSeparator.new() if item.element.props.get("orientation") == "vertical" else HSeparator.new())
+		"ProgressBar":
+			item.mount(ProgressBar.new())
 		_:
 			var box := VBoxContainer.new()
 			item.mount(box, box)
 			heading(item, box, "caption")
 
 
-static func update(item: Item, runtime: Runtime, _frame_number: int) -> void:
+static func update(item: Item, runtime: Runtime, load_images: bool) -> void:
 	var props := item.element.props
 	var kind := item.element.type
 	if Fields.TYPES.has(kind):
 		Fields.update(item, runtime)
+		return
+	if kind in Text.TYPES:
+		Text.update(item)
+		return
+	if kind in CHARTS:
+		item.control.configure(item.element)
+		return
+	if kind in Tables.TYPES:
+		Tables.update(item, runtime)
+		return
+	if Sections.handles(kind):
+		Sections.update(item, runtime, load_images)
 		return
 	if STACKS.has(kind):
 		_layout(item)
@@ -53,18 +84,24 @@ static func update(item: Item, runtime: Runtime, _frame_number: int) -> void:
 			var button := item.control as Button
 			button.text = str(props.get("label", props.get("text", props.get("name", ""))))
 			button.disabled = not runtime.frame.final
+			button.theme_type_variation = &"OpenUIPrimary" if props.get("variant", "primary") == "primary" else &"Button"
+			if kind == "IconButton":
+				button.text = Text.glyph(props.get("icon"))
+				button.tooltip_text = str(props.get("name", ""))
+			elif kind == "FollowUpItem":
+				button.theme_type_variation = &"Button"
 		"FormControl":
 			_set_caption(item, str(props.get("label", "")), str(props.get("hint", "")))
 		"Card":
 			_set_caption(item, str(props.get("title", "")))
-		"Text", "TextContent", "Tag", "Label":
-			var label := item.control as Label
-			label.text = str(props.get("text", props.get("value", "")))
-			label.add_theme_font_size_override("font_size", 23 if props.get("variant") == "heading" else 16)
+		"ProgressBar":
+			var progress := item.control as ProgressBar
+			progress.max_value = maxf(1, float(props.get("max", 100)))
+			progress.set_value_no_signal(float(props.get("value", 0)))
 		"Stack", "Buttons", "Form", "FollowUpBlock", "Separator":
 			pass
 		_:
-			_set_caption(item, str(props.get("title", props.get("label", kind))), Values.string(props.get("value")))
+			_fallback(item)
 
 
 static func children(item: Item) -> Dictionary:
@@ -84,8 +121,9 @@ static func children(item: Item) -> Dictionary:
 				var slot: String = STACKS[type]
 				result[slot] = _elements(props.get(slot))
 			else:
-				for slot: String in props:
-					result[slot] = _elements(props[slot])
+				var slots := Sections.slots(item)
+				for slot: String in slots:
+					result[slot] = _elements(slots[slot])
 	return result
 
 
@@ -97,8 +135,12 @@ static func action_for(item: Item) -> Variant:
 	var plan: Variant = item.element.props.get("action")
 	if plan != null:
 		return plan
-	if item.control is Button:
-		return Model.Action.new([Model.Step.new("ToAssistant", [item.control.text])])
+	if item.control is Button or item.element.type == "EditableTable":
+		var props := item.element.props
+		var message := str(props.get("label", props.get("text", props.get("name", ""))))
+		if item.element.type == "EditableTable":
+			message = "Save changes"
+		return Model.Action.new([Model.Step.new("ToAssistant", [message])])
 	return null
 
 
@@ -157,3 +199,14 @@ static func _elements(value: Variant) -> Array:
 		for child: Variant in value:
 			result.append_array(_elements(child))
 	return result
+
+
+static func _fallback(item: Item) -> void:
+	var props := item.element.props
+	var title := Values.string(props.get("title", props.get("label", props.get("category", props.get("name")))))
+	var detail := Values.string(props.get("description", props.get("subtitle", props.get("value", props.get("values")))))
+	if item.element.type == "Point":
+		title = "(%s, %s)" % [Values.string(props.get("x")), Values.string(props.get("y"))]
+	if title.is_empty() and detail.is_empty():
+		title = item.element.type
+	_set_caption(item, title, detail)
