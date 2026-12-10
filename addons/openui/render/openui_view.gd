@@ -47,12 +47,15 @@ func _ready() -> void:
 ## Appends a streamed chunk. The first push after end starts a fresh response.
 func push(chunk: String) -> Model.Result:
 	_ensure_runtime()
+	if runtime.frame == null or runtime.frame.final:
+		_reset_modal_dismissals()
 	return runtime.push(chunk)
 
 
 ## Begins a fresh stream while keeping the view's stored user state.
 func begin_response() -> void:
 	_ensure_runtime()
+	_reset_modal_dismissals()
 	runtime.begin_response()
 
 
@@ -65,6 +68,7 @@ func end() -> Model.Result:
 ## Mounts a complete response and starts its tools. User state persists until reset.
 func set_response(source: String) -> Model.Result:
 	_ensure_runtime()
+	_reset_modal_dismissals()
 	runtime.load_source(source)
 	return runtime.start()
 
@@ -172,7 +176,13 @@ func _visit(element: Model.Element, key: String, parent: Control, scope: String,
 	if element.type == "Callout":
 		item.shell.visible = not element.props.has("visible") or bool(runtime.read(element.props.visible))
 	elif element.type == "Modal":
-		item.shell.visible = bool(runtime.read(element.props.get("open", true)))
+		var open: Variant = runtime.read(element.props.get("open"))
+		var requested: bool = open if open is bool else (open is String and open == "true")
+		if not requested:
+			item.extra.erase("dismissed")
+		item.control.configure(str(element.props.get("title", "")), str(element.props.get("size", "md")),
+			requested and not item.extra.get("dismissed", false), theme)
+		item.shell.show()
 	else:
 		item.shell.show()
 	if parent is TabContainer:
@@ -229,7 +239,13 @@ func _edit(value: Variant, key: String) -> void:
 		if binding is Model.Binding:
 			runtime.set_state(binding.name, value)
 		else:
-			item.shell.hide()
+			item.extra.dismissed = true
+			item.control.set_open(false)
+
+
+func _reset_modal_dismissals() -> void:
+	for item: Item in _items.values():
+		item.extra.erase("dismissed")
 
 
 func _open_link(meta: Variant, key: String) -> void:

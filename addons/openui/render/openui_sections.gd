@@ -7,6 +7,7 @@ const Runtime = preload("../lang/openui_runtime.gd")
 const ImageView = preload("openui_image.gd")
 const Text = preload("openui_text.gd")
 const Markdown = preload("openui_markdown.gd")
+const Modal = preload("openui_modal.gd")
 const Values = preload("../lang/openui_values.gd")
 
 const BLOCKS := ["SnippetCardBlock", "OverviewCardBlock", "ContextCardBlock",
@@ -78,22 +79,9 @@ static func create(item: Item, activate: Callable, edit: Callable, open_link: Ca
 			box.add_child(button)
 			item.mount(box)
 		"Modal":
-			var panel := PanelContainer.new()
-			var column := VBoxContainer.new()
-			var header := HBoxContainer.new()
-			var title := Label.new()
-			title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			var close := Button.new()
-			close.text = "Close"
-			close.pressed.connect(func() -> void: edit.call(false))
-			item.extra.title = title
-			header.add_child(title)
-			header.add_child(close)
-			column.add_child(header)
-			var box := VBoxContainer.new()
-			column.add_child(box)
-			panel.add_child(column)
-			item.mount(panel, box)
+			var modal := Modal.new()
+			modal.dismissed.connect(func() -> void: edit.call(false))
+			item.mount(modal, modal.body)
 		_:
 			if kind in CARDS or kind == "_CarouselSlide":
 				var panel := PanelContainer.new()
@@ -151,8 +139,6 @@ static func update(item: Item, runtime: Runtime, load_images: bool) -> void:
 				button.text += "   › " + hint
 			button.flat = not props.has("action")
 			button.disabled = not runtime.frame.final or not props.has("action")
-		"Modal":
-			item.extra.title.text = str(props.get("title", ""))
 		"ContextCardItem", "VisualCardItem":
 			var image: TextureRect = item.extra.image
 			image.visible = props.has("bgImageSrc")
