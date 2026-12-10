@@ -17,13 +17,14 @@ var _functions: Dictionary
 var _tool_data: Dictionary
 var _final: bool
 var _defaults_only: bool
+var _show_pending: bool
 var _used_steps := 0
 var _limit_reported := false
 
 
 func _init(library: Library, statements: Dictionary, state: Dictionary,
 		functions: Dictionary = {}, tool_data: Dictionary = {}, final: bool = true,
-		defaults_only: bool = false) -> void:
+		defaults_only: bool = false, show_pending: bool = false) -> void:
 	_library = library
 	_statements = statements
 	_state = state
@@ -31,6 +32,7 @@ func _init(library: Library, statements: Dictionary, state: Dictionary,
 	_tool_data = tool_data
 	_final = final
 	_defaults_only = defaults_only
+	_show_pending = show_pending and not final
 
 
 func statement(statement_id: String) -> Variant:
@@ -61,6 +63,8 @@ func _reference(name: String, ctx: Dictionary, depth: int) -> Variant:
 		return ctx.locals[name]
 	if name.begins_with("$"):
 		return _state.get(name)
+	if not _statements.has(name) and ctx.get("pending_slot", false):
+		return Model.Element.new("", {}, name, true)
 	if ctx.active.has(name) or not _statements.has(name):
 		return Model.OMIT
 	var target: Dictionary = _statements[name]
@@ -93,6 +97,8 @@ func _value(ast: Dictionary, ctx: Dictionary, depth: int) -> Variant:
 			_report(ctx, "Expression exceeds the evaluation limit")
 		return Model.OMIT
 	var next := depth + 1
+	if ctx.get("pending_slot", false) and ast.kind not in ["array", "ref", "ternary"]:
+		ctx = _data_context(ctx)
 	match ast.kind:
 		"literal":
 			return ast.value
@@ -113,7 +119,7 @@ func _value(ast: Dictionary, ctx: Dictionary, depth: int) -> Variant:
 		"member", "index":
 			return Values.access(_value(ast.value, ctx, next), _value(ast.key, ctx, next), ast.kind == "member")
 		"ternary":
-			return _value(ast.yes if Values.truthy(_value(ast.test, ctx, next)) else ast.no, ctx, next)
+			return _value(ast.yes if Values.truthy(_value(ast.test, _data_context(ctx), next)) else ast.no, ctx, next)
 		"unary":
 			var value: Variant = _value(ast.value, ctx, next)
 			return not Values.truthy(value) if ast.operator == "!" else -Values.number(value)
@@ -144,10 +150,13 @@ func _component(ast: Dictionary, ctx: Dictionary, depth: int) -> Variant:
 	local.component = ast.name
 	local.path = ""
 	var props := {}
+	var pending := false
 	for key: String in signature.properties:
 		var rule: Dictionary = signature.properties[key]
 		var source: Dictionary = ast.props.get(key, {})
 		var child := _at(local, key)
+		child.pending_slot = _show_pending and (_component_slot(rule)
+			or (ast.name == "Stack" and key == "children" and rule.get("items") == {}))
 		if signature.bindable.has(key) and not source.is_empty():
 			if (source.kind == "ref" and source.name.begins_with("$")) or source.kind == "assign":
 				props[key] = Model.Binding.new(source.name)
@@ -155,13 +164,34 @@ func _component(ast: Dictionary, ctx: Dictionary, depth: int) -> Variant:
 		var value: Variant = _value(source, child, depth) if not source.is_empty() else Model.OMIT
 		var checked := _parameter(value, rule, child, true)
 		if Model.omitted(checked.value):
+			pending = pending or (_show_pending and key in signature.required)
 			if key in signature.required and (_final or checked.bad):
 				if not checked.bad and not source.is_empty():
 					_report(child, "Required prop %s evaluated to null" % key)
 				return Model.OMIT
 		else:
 			props[key] = checked.value
-	return Model.Element.new(ast.name, props, ast.id, ast.named)
+	var element := Model.Element.new(ast.name, props, ast.id, ast.named)
+	element.pending = pending
+	return element
+
+
+static func _data_context(ctx: Dictionary) -> Dictionary:
+	if not ctx.get("pending_slot", false):
+		return ctx
+	var data := ctx.duplicate()
+	data.erase("pending_slot")
+	return data
+
+
+func _component_slot(rule: Dictionary) -> bool:
+	if _library.slot(rule) == "component":
+		return true
+	for option: Dictionary in Library.alternatives(rule):
+		if _component_slot(option):
+			return true
+	var items: Variant = rule.get("items")
+	return items is Dictionary and _component_slot(items)
 
 
 func _parameter(value: Variant, rule: Dictionary, ctx: Dictionary, keep_null: bool = false) -> Dictionary:

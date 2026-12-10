@@ -10,6 +10,7 @@ class Element:
 	var props: Dictionary
 	var statement_id: String
 	var named: bool
+	var pending := false
 
 	func _init(component_type: String, values: Dictionary, id: String = "", is_named: bool = false) -> void:
 		type = component_type

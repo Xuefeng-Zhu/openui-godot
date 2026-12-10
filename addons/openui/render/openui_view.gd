@@ -1,3 +1,179 @@
 class_name OpenUIView
-extends Control
-## Phase 2 entry point for rendering OpenUIRuntime frames as native Controls.
+extends VBoxContainer
+## Mounts OpenUI Lang responses as retained native Godot Controls.
+
+const Runtime = preload("../lang/openui_runtime.gd")
+const Provider = preload("../lang/openui_tool_provider.gd")
+const Library = preload("../lang/openui_library_spec.gd")
+const Model = preload("../lang/openui_model.gd")
+const Item = preload("openui_render_item.gd")
+const Controls = preload("openui_controls.gd")
+
+## Receives the runtime's continue_conversation, open_url, and custom events.
+signal action(event: Dictionary)
+signal errors_changed(errors: Array[Dictionary])
+
+## Register tool Callables here. Set library and functions before the first response.
+var tools: Provider = Provider.new()
+var library: Library
+var functions: Dictionary = {}
+var runtime: Runtime
+
+var _items: Dictionary = {}
+var _by_id: Dictionary = {}
+var _fields: Dictionary = {}
+var _frame_number := 0
+var _applying := false
+
+
+## Appends a streamed chunk. The first push after end starts a fresh response.
+func push(chunk: String) -> Model.Result:
+	_ensure_runtime()
+	return runtime.push(chunk)
+
+
+## Finalizes the stream and starts its tools.
+func end() -> Model.Result:
+	_ensure_runtime()
+	return runtime.end()
+
+
+## Mounts a complete response and starts its tools. User state persists until reset.
+func set_response(source: String) -> Model.Result:
+	_ensure_runtime()
+	runtime.load_source(source)
+	return runtime.start()
+
+
+## Clears the current tree, user state, and running tools.
+func reset() -> void:
+	_detach_runtime()
+	for item: Item in _items.values():
+		_remove(item)
+	_items.clear()
+	_by_id.clear()
+	_fields.clear()
+
+
+## Returns the primary native Control for the first occurrence of a statement.
+func control_for(statement_id: String) -> Control:
+	var item: Item = _by_id.get(statement_id)
+	if item == null:
+		return null
+	return item.control if is_instance_valid(item.control) and item.control.visible else item.placeholder
+
+
+func _ensure_runtime() -> void:
+	if runtime != null:
+		return
+	runtime = Runtime.new(library, tools, functions)
+	runtime.parser.show_pending = true
+	runtime.frame_changed.connect(_render)
+	runtime.action_emitted.connect(action.emit)
+	runtime.errors_changed.connect(errors_changed.emit)
+
+
+func _exit_tree() -> void:
+	reset()
+
+
+func _detach_runtime() -> void:
+	if runtime == null:
+		return
+	runtime.stop()
+	runtime.frame_changed.disconnect(_render)
+	runtime.action_emitted.disconnect(action.emit)
+	runtime.errors_changed.disconnect(errors_changed.emit)
+	runtime = null
+
+
+func _render(frame: Model.Result) -> void:
+	_applying = true
+	_frame_number += 1
+	_by_id.clear()
+	_fields.clear()
+	if frame.root != null:
+		_visit(frame.root, "root", self, "", 0)
+	elif not frame.final:
+		_visit(Model.Element.new("", {}, "root", true), "root", self, "", 0)
+	for key: String in _items.keys():
+		var item: Item = _items[key]
+		if item.seen != _frame_number:
+			_remove(item)
+			_items.erase(key)
+	_applying = false
+
+
+func _visit(element: Model.Element, key: String, parent: Control, scope: String, index: int) -> void:
+	var item: Item = _items.get(key)
+	if item == null:
+		item = Item.new(element.statement_id)
+		_items[key] = item
+	item.seen = _frame_number
+	if not _by_id.has(element.statement_id):
+		_by_id[element.statement_id] = item
+	if item.shell.get_parent() != parent:
+		if item.shell.get_parent() == null:
+			parent.add_child(item.shell)
+		else:
+			item.shell.reparent(parent, false)
+	if item.shell.get_index() != index:
+		parent.move_child(item.shell, index)
+	if item.element != null and item.element.type != element.type:
+		item.clear()
+	item.element = element
+	item.scope = str(element.props.get("name", "")) if element.type == "Form" else scope
+	if element.type.is_empty():
+		item.placeholder.show()
+		return
+	if item.control == null:
+		Controls.create(item, _activate.bind(key), _edit.bind(key))
+	Controls.update(item, runtime, _frame_number)
+	if item.field != null:
+		if not _fields.has(item.scope):
+			_fields[item.scope] = []
+		_fields[item.scope].append(item.field)
+	if item.body != null:
+		_children(item, key)
+	item.placeholder.visible = element.pending
+	item.control.visible = not element.pending or item.body != null
+
+
+func _children(item: Item, key: String) -> void:
+	var children := Controls.children(item)
+	var counts := {}
+	var index := Controls.child_offset(item)
+	for slot: String in children:
+		var elements: Array = children[slot]
+		for child: Variant in elements:
+			if child is Model.Element:
+				var id := JSON.stringify([slot, child.statement_id])
+				var occurrence: int = counts.get(id, 0)
+				counts[id] = occurrence + 1
+				var child_key := "%s/%s:%d" % [key, id, occurrence]
+				_visit(child, child_key, item.body, item.scope, index)
+				index += 1
+
+
+func _activate(key: String) -> void:
+	if _applying or not _items.has(key):
+		return
+	var item: Item = _items[key]
+	var plan: Variant = Controls.action_for(item)
+	if plan != null:
+		var validates: bool = item.element.props.get("type", "submit") != "button"
+		await runtime.dispatch(plan, item.scope, _fields.get(item.scope, []), validates)
+
+
+func _edit(value: Variant, key: String) -> void:
+	if _applying or not _items.has(key):
+		return
+	var item: Item = _items[key]
+	if item.field != null:
+		runtime.write_field(item.field, value, item.scope)
+
+
+static func _remove(item: Item) -> void:
+	if item.shell.get_parent() != null:
+		item.shell.get_parent().remove_child(item.shell)
+	item.shell.queue_free()

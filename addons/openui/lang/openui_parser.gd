@@ -14,6 +14,8 @@ const Values = preload("openui_values.gd")
 
 var library: Library
 var functions: Dictionary
+## Opt in to visual placeholders in non-final component slots.
+var show_pending := false
 var _source := Source.new()
 var _syntax: Syntax
 var _response := ""
@@ -144,7 +146,7 @@ func _build(raw: Dictionary, source: String, has_text: bool, incomplete: bool, f
 	var refs := {}
 	var diagnostics := {}
 	var state_names := {}
-	var compiler := Compiler.new(library, final)
+	var compiler := Compiler.new(library, final, show_pending)
 	for name: String in raw:
 		var statement: Dictionary = raw[name]
 		var item: Dictionary = cache.get(name, {})
@@ -240,7 +242,7 @@ func evaluate(program: Model.Result, state: Dictionary, tool_data: Dictionary = 
 	result.parser_errors = program.parser_errors
 	result.errors = program.parser_errors.duplicate()
 	var evaluator := Evaluator.new(library, result.statements, result.state, functions,
-		tool_data, result.final)
+		tool_data, result.final, false, show_pending)
 	if not result.entry.is_empty():
 		var candidate: Variant = evaluator.statement(result.entry)
 		if candidate is Model.Element:

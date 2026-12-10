@@ -12,14 +12,16 @@ const NULL_EXPR := {"kind": "literal", "value": null}
 var errors: Array[Dictionary] = []
 var _library: Library
 var _final: bool
+var _allow_partial: bool
 var _statement := ""
 var _component_index := 0
 var _silence := false
 
 
-func _init(library: Library, final: bool) -> void:
+func _init(library: Library, final: bool, allow_partial: bool = false) -> void:
 	_library = library
 	_final = final
+	_allow_partial = allow_partial and not final
 
 
 func compile(statement: Dictionary, report: bool = true) -> Dictionary:
@@ -139,7 +141,8 @@ func _parameters(call: Dictionary, signature: Library.Signature, component: bool
 		if argument.kind == "literal" and argument.value == null:
 			if required:
 				_report("null-required" if present else "missing-required", name, path, signature)
-				failed = failed or not rule.has("default") or (custom_action and present)
+				if not (_allow_partial and component and not present):
+					failed = failed or not rule.has("default") or (custom_action and present)
 			if rule.has("default"):
 				props[key] = _default(rule["default"])
 			continue
