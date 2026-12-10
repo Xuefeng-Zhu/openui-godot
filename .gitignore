@@ -1,3 +1,6 @@
 .godot/
 *.import
 run*.out
+
+# demo videos are hosted outside the repo
+docs/video/*.mp4
