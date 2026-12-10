@@ -3,7 +3,7 @@ config_version=5
 [application]
 
 config/name="OpenUI Godot"
-run/main_scene="res://examples/gallery/gallery.tscn"
+run/main_scene="res://examples/chat/chat.tscn"
 
 [display]
 

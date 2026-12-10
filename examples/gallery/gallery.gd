@@ -22,6 +22,8 @@ func _ready() -> void:
 	_source = FileAccess.get_file_as_string(RESPONSE)
 	_view.action.connect(_on_action)
 	_clock.timeout.connect(_push_chunk)
+	var chat: Button = %Chat
+	chat.pressed.connect(func() -> void: get_tree().change_scene_to_file("res://examples/chat/chat.tscn"))
 	_replay.pressed.connect(_start)
 	_theme_toggle.pressed.connect(_toggle)
 	_update_theme("--light-theme" in OS.get_cmdline_user_args())

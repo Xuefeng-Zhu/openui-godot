@@ -110,7 +110,7 @@ static func create(light: bool = false) -> Theme:
 	result.set_constant("h_separation", "Tree", 0)
 	result.set_constant("inner_item_margin_left", "Tree", 8)
 	result.set_constant("inner_item_margin_right", "Tree", 8)
-	result.set_constant("v_separation", "Tree", 5)
+	result.set_constant("v_separation", "Tree", 2)
 	result.set_stylebox("separator", "HSeparator", _box(border, Color.TRANSPARENT, 0, 0, 0.5))
 	result.set_stylebox("background", "ProgressBar", _box(inset, border, 9, 4, 4))
 	result.set_stylebox("fill", "ProgressBar", _box(accent, Color.TRANSPARENT, 9, 4, 4))

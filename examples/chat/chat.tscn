@@ -1,0 +1,252 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://examples/chat/chat.gd" id="1"]
+[ext_resource type="Script" path="res://addons/openui/llm/openui_client.gd" id="2"]
+
+[node name="SignalRidge" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1")
+
+[node name="Background" type="ColorRect" parent="."]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="Margins" type="MarginContainer" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_constants/margin_left = 36
+theme_override_constants/margin_top = 18
+theme_override_constants/margin_right = 36
+theme_override_constants/margin_bottom = 24
+
+[node name="Page" type="VBoxContainer" parent="Margins"]
+layout_mode = 2
+theme_override_constants/separation = 14
+
+[node name="Toolbar" type="HBoxContainer" parent="Margins/Page"]
+layout_mode = 2
+
+[node name="Brand" type="VBoxContainer" parent="Margins/Page/Toolbar"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 1
+
+[node name="Title" type="Label" parent="Margins/Page/Toolbar/Brand"]
+layout_mode = 2
+theme_type_variation = &"ChatTitle"
+theme_override_font_sizes/font_size = 30
+text = "Signal Ridge"
+
+[node name="Subtitle" type="Label" parent="Margins/Page/Toolbar/Brand"]
+layout_mode = 2
+theme_type_variation = &"ChatMuted"
+theme_override_font_sizes/font_size = 14
+text = "Quest & inventory console"
+
+[node name="Gallery" type="Button" parent="Margins/Page/Toolbar"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_vertical = 4
+text = "Gallery"
+
+[node name="ThemeToggle" type="Button" parent="Margins/Page/Toolbar"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_vertical = 4
+text = "Light theme"
+
+[node name="Rule" type="HSeparator" parent="Margins/Page"]
+layout_mode = 2
+
+[node name="Workspace" type="HBoxContainer" parent="Margins/Page"]
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_constants/separation = 23
+
+[node name="Sidebar" type="VBoxContainer" parent="Margins/Page/Workspace"]
+layout_mode = 2
+custom_minimum_size = Vector2(262, 0)
+theme_override_constants/separation = 15
+
+[node name="Outpost" type="PanelContainer" parent="Margins/Page/Workspace/Sidebar"]
+layout_mode = 2
+
+[node name="Stats" type="VBoxContainer" parent="Margins/Page/Workspace/Sidebar/Outpost"]
+layout_mode = 2
+theme_override_constants/separation = 11
+
+[node name="OutpostTitle" type="Label" parent="Margins/Page/Workspace/Sidebar/Outpost/Stats"]
+layout_mode = 2
+theme_type_variation = &"ChatTitle"
+theme_override_font_sizes/font_size = 21
+text = "Relay outpost"
+
+[node name="OutpostSummary" type="Label" parent="Margins/Page/Workspace/Sidebar/Outpost/Stats"]
+layout_mode = 2
+theme_type_variation = &"ChatMuted"
+theme_override_font_sizes/font_size = 14
+text = "Supply counts and notes update in this Godot session."
+autowrap_mode = 3
+
+[node name="Divider" type="HSeparator" parent="Margins/Page/Workspace/Sidebar/Outpost/Stats"]
+layout_mode = 2
+
+[node name="Counts" type="GridContainer" parent="Margins/Page/Workspace/Sidebar/Outpost/Stats"]
+layout_mode = 2
+columns = 2
+
+[node name="KitsLabel" type="Label" parent="Margins/Page/Workspace/Sidebar/Outpost/Stats/Counts"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Field kits available"
+
+[node name="KitCount" type="Label" parent="Margins/Page/Workspace/Sidebar/Outpost/Stats/Counts"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"ChatAccent"
+text = "0"
+horizontal_alignment = 2
+
+[node name="ReservedLabel" type="Label" parent="Margins/Page/Workspace/Sidebar/Outpost/Stats/Counts"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Field kits reserved"
+
+[node name="ReserveCount" type="Label" parent="Margins/Page/Workspace/Sidebar/Outpost/Stats/Counts"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"ChatAccent"
+text = "0"
+horizontal_alignment = 2
+
+[node name="NotesLabel" type="Label" parent="Margins/Page/Workspace/Sidebar/Outpost/Stats/Counts"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Field notes logged"
+
+[node name="NotesCount" type="Label" parent="Margins/Page/Workspace/Sidebar/Outpost/Stats/Counts"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"ChatAccent"
+text = "0"
+horizontal_alignment = 2
+
+[node name="Shortcuts" type="VBoxContainer" parent="Margins/Page/Workspace/Sidebar"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="ShortcutsTitle" type="Label" parent="Margins/Page/Workspace/Sidebar/Shortcuts"]
+layout_mode = 2
+theme_type_variation = &"ChatMuted"
+theme_override_font_sizes/font_size = 14
+text = "Ask about"
+
+[node name="ShowInventory" type="Button" parent="Margins/Page/Workspace/Sidebar/Shortcuts"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Relay inventory"
+alignment = 0
+
+[node name="ShowBriefing" type="Button" parent="Margins/Page/Workspace/Sidebar/Shortcuts"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Mission briefing"
+alignment = 0
+
+[node name="ShowNotes" type="Button" parent="Margins/Page/Workspace/Sidebar/Shortcuts"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Field notes"
+alignment = 0
+
+[node name="Chat" type="PanelContainer" parent="Margins/Page/Workspace"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="ChatLayout" type="VBoxContainer" parent="Margins/Page/Workspace/Chat"]
+layout_mode = 2
+theme_override_constants/separation = 9
+
+[node name="ChatHeader" type="HBoxContainer" parent="Margins/Page/Workspace/Chat/ChatLayout"]
+layout_mode = 2
+
+[node name="ChatTitle" type="Label" parent="Margins/Page/Workspace/Chat/ChatLayout/ChatHeader"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_type_variation = &"ChatTitle"
+theme_override_font_sizes/font_size = 18
+text = "Conversation"
+
+[node name="Status" type="Label" parent="Margins/Page/Workspace/Chat/ChatLayout/ChatHeader"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"ChatMuted"
+theme_override_font_sizes/font_size = 14
+text = "Offline replay"
+
+[node name="Rule" type="HSeparator" parent="Margins/Page/Workspace/Chat/ChatLayout"]
+layout_mode = 2
+
+[node name="TranscriptScroll" type="ScrollContainer" parent="Margins/Page/Workspace/Chat/ChatLayout"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_vertical = 3
+horizontal_scroll_mode = 0
+follow_focus = true
+
+[node name="Transcript" type="VBoxContainer" parent="Margins/Page/Workspace/Chat/ChatLayout/TranscriptScroll"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 11
+
+[node name="ComposerRule" type="HSeparator" parent="Margins/Page/Workspace/Chat/ChatLayout"]
+layout_mode = 2
+
+[node name="Compose" type="HBoxContainer" parent="Margins/Page/Workspace/Chat/ChatLayout"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="Composer" type="LineEdit" parent="Margins/Page/Workspace/Chat/ChatLayout/Compose"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+placeholder_text = "Ask about the relay, supplies, or field notes"
+max_length = 1000
+clear_button_enabled = true
+
+[node name="Stop" type="Button" parent="Margins/Page/Workspace/Chat/ChatLayout/Compose"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+text = "Stop"
+
+[node name="Send" type="Button" parent="Margins/Page/Workspace/Chat/ChatLayout/Compose"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"OpenUIPrimary"
+custom_minimum_size = Vector2(78, 0)
+text = "Send"
+
+[node name="ReplayTimer" type="Timer" parent="."]
+unique_name_in_owner = true
+wait_time = 0.065
+
+[node name="Client" type="Node" parent="."]
+unique_name_in_owner = true
+script = ExtResource("2")
