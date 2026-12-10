@@ -1,5 +1,7 @@
 # OpenUI Godot
 
+[![Godot tests](https://github.com/Xuefeng-Zhu/openui-godot/actions/workflows/test.yml/badge.svg)](.github/workflows/test.yml)
+
 Stream an LLM response into native Godot Controls. OpenUI Godot turns [OpenUI Lang](https://github.com/thesysdev/openui/blob/main/spec/language.md) into in-game menus, forms, charts, and tools as the model writes them. A generated button can invoke a GDScript Callable, update the game, or continue the conversation.
 
 ![Signal Ridge chat showing a generated inventory table and field kit reservation controls](docs/screenshots/chat-dark.png)

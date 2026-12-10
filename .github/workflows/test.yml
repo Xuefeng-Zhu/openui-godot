@@ -1,0 +1,39 @@
+name: Godot tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  headless:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Godot 4.3
+        run: |
+          release=Godot_v4.3-stable_linux.x86_64
+          curl --fail --location --retry 3 --output "$RUNNER_TEMP/$release.zip" \
+            "https://github.com/godotengine/godot-builds/releases/download/4.3-stable/$release.zip"
+          cd "$RUNNER_TEMP"
+          echo "fd52bb4ba8acc30ca5accd1c566d470ad7282f891ccc0995dfafabcf92bcf76280ce182bf9d80ebd885f3ed2165d01e1fc3f2928436b15498dfbd98656c2a45a  $release.zip" | sha512sum --check
+          unzip -q "$release.zip"
+          install -Dm755 "$release" "$RUNNER_TEMP/bin/godot"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - name: Import project and run offline suites
+        shell: bash
+        run: |
+          godot --headless --path . --editor --import 2>&1 | tee "$RUNNER_TEMP/godot-import.log"
+          if grep -Eq '^(ERROR|SCRIPT ERROR):' "$RUNNER_TEMP/godot-import.log"; then
+            exit 1
+          fi
+          for suite in tests/run_*.gd; do
+            echo "::group::$suite"
+            timeout 90s godot --headless --path . --script "res://$suite"
+            echo "::endgroup::"
+          done
