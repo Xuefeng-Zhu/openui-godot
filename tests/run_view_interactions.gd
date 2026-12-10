@@ -36,6 +36,7 @@ func _run() -> void:
 
 func _mount() -> View:
 	var view := View.new()
+	view.animate = false
 	view.library = _library
 	view.functions = Suite.functions()
 	root.add_child(view)

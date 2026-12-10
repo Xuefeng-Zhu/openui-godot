@@ -74,6 +74,7 @@ static func create(light: bool = false) -> Theme:
 	result.set_stylebox("panel", "OpenUITableHeader", _box(hover, border, 4, 8, 5))
 	result.set_type_variation("OpenUITableCell", "PanelContainer")
 	result.set_stylebox("panel", "OpenUITableCell", _box(inset, Color.TRANSPARENT, 3, 8, 5))
+	result.set_stylebox("panel", "OpenUISkeleton", _box(hover, Color.TRANSPARENT, 7, 0, 0))
 	_panel(result, &"OpenUIInset", inset, border, 12, 12)
 	_panel(result, &"OpenUIInfo", Color(palette.info_bg), accent, 12, 12)
 	_panel(result, &"OpenUISuccess", Color(palette.success_bg), Color(palette.success), 12, 12)

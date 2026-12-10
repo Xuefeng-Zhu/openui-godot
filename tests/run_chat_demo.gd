@@ -57,8 +57,25 @@ func _run() -> void:
 	_check(_chat._views.size() == 4 and _ready_view(_chat._views[3]),
 		"Follow-up appended another native answer")
 
-	print("OpenUI offline chat demo: %d/6 passed" % _passed)
-	quit(0 if _passed == 6 else 1)
+	var bar := _chat._scroll.get_v_scroll_bar()
+	await process_frame
+	await process_frame
+	_check(bar.max_value > bar.page and is_equal_approx(bar.value + bar.page, bar.max_value),
+		"Transcript follows the latest answer")
+	bar.value = 0
+	_chat._add_user_message("Additional transcript content")
+	await process_frame
+	await process_frame
+	_check(bar.value == 0, "Transcript growth preserves an earlier scroll position")
+	bar.value = bar.max_value
+	_chat._add_user_message("Resume following")
+	await process_frame
+	await process_frame
+	_check(is_equal_approx(bar.value + bar.page, bar.max_value),
+		"Transcript resumes following when the reader returns to the bottom")
+
+	print("OpenUI offline chat demo: %d/9 passed" % _passed)
+	quit(0 if _passed == 9 else 1)
 
 
 func _complete_replay() -> void:

@@ -19,10 +19,11 @@ func _run() -> void:
 		quit(1)
 		return
 	_library = Library.load_file()
-	var streaming := _check_streaming()
+	var streaming := await _check_streaming()
+	streaming += await _check_animation()
 	var examples: int = await _check_examples()
 	var signatures: int = await _check_signatures()
-	var status := Suite.report("OpenUI native streaming and links", streaming, 5, 5)
+	var status := Suite.report("OpenUI native streaming and links", streaming, 10, 10)
 	var example_count: int = _library.document.promptOptions.examples.size()
 	status |= Suite.report("OpenUI bundled examples", examples, example_count, 6)
 	status |= Suite.report("OpenUI bundled native signatures", signatures, _library.components.size(), 84)
@@ -33,6 +34,7 @@ func _mount() -> View:
 	var view := View.new()
 	view.library = _library
 	view.load_remote_images = false
+	view.animate = false
 	view.size = Vector2(1100, 700)
 	root.add_child(view)
 	return view
@@ -42,16 +44,25 @@ func _check_streaming() -> int:
 	var passed := 0
 	var view := _mount()
 	view.push("root = Stack([missing, header, field])\nheader = CardHeader(\"Status\")\n")
-	var missing := view.control_for("missing") as Label
+	view.push("")
+	passed += _expect(view._frame_number == 0, "pushes in one frame defer reconciliation")
+	await process_frame
+	await process_frame
+	passed += _expect(view._frame_number == 1, "multiple pushes reconcile once")
+	var missing := view.control_for("missing") as Panel
 	var shell := missing.get_parent() if missing != null else null
-	passed += _expect(missing != null and missing.text == "...", "forward reference placeholder")
+	passed += _expect(missing != null and missing.get_theme_stylebox("panel") is StyleBoxFlat and missing.material == null, "forward reference placeholder")
 	var header := view.control_for("header")
 	view.push("missing = TextContent(\"Ready\")\nfield = Input(")
-	var partial := view.control_for("field") as Label
-	passed += _expect(partial != null and partial.text == "...", "incomplete component placeholder")
+	await process_frame
+	await process_frame
+	var partial := view.control_for("field") as Panel
+	passed += _expect(partial != null and partial.visible, "incomplete component placeholder")
 	passed += _expect(view.control_for("missing") is RichTextLabel and view.control_for("missing").get_parent() == shell,
 		"resolved component uses its placeholder's layout node")
 	view.push("\"search\")")
+	await process_frame
+	await process_frame
 	var input := view.control_for("field") as LineEdit
 	if input != null:
 		input.text = "oak"
@@ -67,6 +78,29 @@ func _check_streaming() -> int:
 		link.meta_clicked.emit("https://example.org")
 	passed += _expect(link != null and "[url=https://example.org]" in link.text and events.size() == 1
 		and Suite.subset({"type": "open_url", "params": {"url": "https://example.org"}}, events[0]), "Markdown link event")
+	view.free()
+	return passed
+
+
+func _check_animation() -> int:
+	var view := _mount()
+	view.animate = true
+	view.push('root = Stack([title])')
+	await process_frame
+	await process_frame
+	var placeholder := view.control_for("title") as Panel
+	var passed := _expect(placeholder != null and placeholder.material is ShaderMaterial,
+		"animated placeholder has a shimmer material")
+	await create_timer(0.2).timeout
+	view.push('\ntitle = TextContent("Ready")')
+	await process_frame
+	await process_frame
+	var title := view.control_for("title") as RichTextLabel
+	passed += _expect(title != null and title.modulate.a < 1.0 and title.position.y > 0.0,
+		"newly resolved Control fades and slides in")
+	await create_timer(0.2).timeout
+	passed += _expect(title != null and is_equal_approx(title.modulate.a, 1.0)
+		and is_zero_approx(title.position.y), "reveal settles at the container layout position")
 	view.free()
 	return passed
 

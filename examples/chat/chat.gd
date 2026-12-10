@@ -71,10 +71,8 @@ func _ready() -> void:
 	_client.failed.connect(func(message: String, _code: int) -> void: _fail(message))
 	_client.cancelled.connect(_stopped)
 	var scrollbar := _scroll.get_v_scroll_bar()
-	scrollbar.gui_input.connect(_scroll_input)
 	scrollbar.changed.connect(_schedule_scroll)
 	scrollbar.value_changed.connect(_on_scroll_value_changed)
-	_scroll.gui_input.connect(_scroll_input)
 
 	if _live:
 		var system := Prompt.generate(null, {
@@ -286,24 +284,9 @@ func _mode_label() -> String:
 	return "Live model" if _live else "Offline replay"
 
 
-func _scroll_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton:
-		if not event.pressed:
-			return
-		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
-			_following = false
-		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN or event.button_index == MOUSE_BUTTON_LEFT:
-			_resume_at_end.call_deferred()
-
-
-func _resume_at_end() -> void:
+func _on_scroll_value_changed(value: float) -> void:
 	var bar := _scroll.get_v_scroll_bar()
-	_following = bar.value + bar.page >= bar.max_value - 8.0
-
-
-func _on_scroll_value_changed(_value: float) -> void:
-	if not _following:
-		_resume_at_end()
+	_following = value + bar.page >= bar.max_value - 8.0
 
 
 func _schedule_scroll() -> void:
@@ -316,4 +299,5 @@ func _schedule_scroll() -> void:
 func _scroll_to_end() -> void:
 	_scroll_pending = false
 	if _following:
-		_scroll.set_deferred("scroll_vertical", int(_scroll.get_v_scroll_bar().max_value))
+		var bar := _scroll.get_v_scroll_bar()
+		bar.value = bar.max_value - bar.page

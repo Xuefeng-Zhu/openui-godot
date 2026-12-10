@@ -22,6 +22,8 @@ var library: Library
 var functions: Dictionary = {}
 ## Disable automatic HTTP requests when previewing offline or running tests.
 var load_remote_images := true
+## Animate newly revealed Controls and unresolved placeholders.
+@export var animate := true
 @export var light_theme := false:
 	set(value):
 		light_theme = value
@@ -38,11 +40,14 @@ var _fields: Dictionary = {}
 var _submitters: Dictionary = {}
 var _frame_number := 0
 var _applying := false
+var _pushing := false
+var _pending_frame: Model.Result
 
 
 func _ready() -> void:
 	if theme == null:
 		theme = Palette.create(light_theme)
+	set_process(_pending_frame != null)
 
 
 ## Appends a streamed chunk. The first push after end starts a fresh response.
@@ -50,13 +55,17 @@ func push(chunk: String) -> Model.Result:
 	_ensure_runtime()
 	if runtime.frame == null or runtime.frame.final:
 		_reset_modal_dismissals()
-	return runtime.push(chunk)
+	_pushing = true
+	var frame := runtime.push(chunk)
+	_pushing = false
+	return frame
 
 
 ## Begins a fresh stream while keeping the view's stored user state.
 func begin_response() -> void:
 	_ensure_runtime()
 	_reset_modal_dismissals()
+	_clear_pending_frame()
 	runtime.begin_response()
 
 
@@ -76,6 +85,7 @@ func set_response(source: String) -> Model.Result:
 
 ## Clears the current tree, user state, and running tools.
 func reset() -> void:
+	_clear_pending_frame()
 	_detach_runtime()
 	for item: Item in _items.values():
 		_remove(item)
@@ -98,7 +108,7 @@ func _ensure_runtime() -> void:
 		return
 	runtime = Runtime.new(library, tools, functions)
 	runtime.parser.show_pending = true
-	runtime.frame_changed.connect(_render)
+	runtime.frame_changed.connect(_on_frame_changed)
 	runtime.action_emitted.connect(action.emit)
 	runtime.errors_changed.connect(errors_changed.emit)
 
@@ -111,10 +121,31 @@ func _detach_runtime() -> void:
 	if runtime == null:
 		return
 	runtime.stop()
-	runtime.frame_changed.disconnect(_render)
+	runtime.frame_changed.disconnect(_on_frame_changed)
 	runtime.action_emitted.disconnect(action.emit)
 	runtime.errors_changed.disconnect(errors_changed.emit)
 	runtime = null
+
+
+func _on_frame_changed(frame: Model.Result) -> void:
+	if _pushing:
+		_pending_frame = frame
+		set_process(true)
+	else:
+		_clear_pending_frame()
+		_render(frame)
+
+
+func _process(_delta: float) -> void:
+	if _pending_frame != null:
+		var frame := _pending_frame
+		_clear_pending_frame()
+		_render(frame)
+
+
+func _clear_pending_frame() -> void:
+	_pending_frame = null
+	set_process(false)
 
 
 func _render(frame: Model.Result) -> void:
@@ -157,17 +188,24 @@ func _visit(element: Model.Element, key: String, parent: Control, scope: String,
 	if element.type == "Button" and not item.scope.is_empty() and element.props.get("variant", "primary") == "primary":
 		if not _submitters.has(item.scope):
 			_submitters[item.scope] = key
+	if element.pending or element.type.is_empty():
+		item.update_placeholder(animate, theme if theme != null else Palette.create(light_theme))
 	if element.type.is_empty():
 		item.shell.show()
 		item.placeholder.show()
 		if parent is TabContainer:
 			parent.set_tab_title(index, "…")
 		return
+	var reveal := item.control == null or (not item.control.visible and not element.pending)
 	if item.control == null:
 		Controls.create(item, _activate.bind(key), _edit.bind(key), _open_link.bind(key))
 		if item.control is Table:
 			item.control.page_changed.connect(_refresh_table_page)
 	Controls.update(item, runtime, load_remote_images)
+	item.placeholder.visible = element.pending
+	item.control.visible = not element.pending or item.body != null
+	if animate and reveal and item.control.visible and not _revealing_ancestor(parent):
+		item.reveal()
 	if item.field != null:
 		if not _fields.has(item.scope):
 			_fields[item.scope] = []
@@ -176,8 +214,6 @@ func _visit(element: Model.Element, key: String, parent: Control, scope: String,
 		_table_children(item, key)
 	elif item.body != null:
 		_children(item, key)
-	item.placeholder.visible = element.pending
-	item.control.visible = not element.pending or item.body != null
 	if element.type == "Callout":
 		item.shell.visible = not element.props.has("visible") or bool(runtime.read(element.props.visible))
 	elif element.type == "Modal":
@@ -192,6 +228,14 @@ func _visit(element: Model.Element, key: String, parent: Control, scope: String,
 		item.shell.show()
 	if parent is TabContainer:
 		parent.set_tab_title(index, str(element.props.get("trigger", "…")))
+
+
+static func _revealing_ancestor(parent: Node) -> bool:
+	while parent != null:
+		if parent is Item.Shell and parent.reveal_target != null:
+			return true
+		parent = parent.get_parent()
+	return false
 
 
 func _refresh_table_page() -> void:

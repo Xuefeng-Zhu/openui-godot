@@ -32,6 +32,7 @@ func _run() -> void:
 func _mount() -> View:
 	var view := View.new()
 	view.load_remote_images = false
+	view.animate = false
 	root.add_child(view)
 	view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	return view

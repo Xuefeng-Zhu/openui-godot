@@ -108,12 +108,30 @@ Run the suites with `godot --headless --path . --script res://tests/run_conforma
 | Language regression tests | 15/15 |
 | Level 2 native Control interactions | 12/12 |
 | Native field submission and selection | Passed |
-| Retained nodes, placeholders, and Markdown links | 5/5 |
+| Retained nodes, streaming animation, and Markdown links | 10/10 |
 | Streamed bundled examples | 6/6 |
 | Standalone native component signatures | 84/84 |
 | SSE client with fake transport | 8/8 |
 | LibrarySpec prompt generation | 6/6 |
-| Offline chat interactions | 6/6 |
+| Offline chat interactions and scroll following | 9/9 |
+
+### Streaming benchmark
+
+`push()` evaluates each delta and reconciles the latest frame at most once per
+process frame. `end()` mounts the final result immediately. Set
+`OpenUIView.animate = false` to use static skeletons and immediate reveals.
+
+Run `godot --headless --path . --script res://tests/bench_stream.gd` to time
+the recorded gallery response. On Godot 4.3 headless (Linux ARM64), seven
+measured runs yielded 294 deltas of up to 38 characters.
+
+| Per-delta work | Median | p95 |
+| --- | ---: | ---: |
+| Parse and evaluate | 6.771 ms | 10.411 ms |
+| Reconcile native Controls | 0.961 ms | 1.770 ms |
+| Total | 7.502 ms | 11.641 ms |
+
+The benchmark excludes frame waits, layout, and GPU drawing.
 
 ## Component coverage
 
