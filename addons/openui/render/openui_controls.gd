@@ -93,6 +93,7 @@ static func update(item: Item, runtime: Runtime, load_images: bool) -> void:
 		"FormControl":
 			_set_caption(item, str(props.get("label", "")), str(props.get("hint", "")))
 		"Card":
+			item.control.theme_type_variation = {"clear": &"OpenUIClear", "sunk": &"OpenUIInset"}.get(props.get("variant", ""), &"PanelContainer")
 			_set_caption(item, str(props.get("title", "")))
 		"ProgressBar":
 			var progress := item.control as ProgressBar

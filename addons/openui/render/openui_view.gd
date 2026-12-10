@@ -7,6 +7,7 @@ const Provider = preload("../lang/openui_tool_provider.gd")
 const Library = preload("../lang/openui_library_spec.gd")
 const Model = preload("../lang/openui_model.gd")
 const Item = preload("openui_render_item.gd")
+const Palette = preload("../theme/openui_theme.gd")
 const Markdown = preload("openui_markdown.gd")
 const Controls = preload("openui_controls.gd")
 
@@ -20,6 +21,14 @@ var library: Library
 var functions: Dictionary = {}
 ## Disable automatic HTTP requests when previewing offline or running tests.
 var load_remote_images := true
+@export var light_theme := false:
+	set(value):
+		light_theme = value
+		if is_node_ready():
+			theme = Palette.create(light_theme)
+			if runtime != null and runtime.frame != null:
+				_render(runtime.frame)
+
 var runtime: Runtime
 
 var _items: Dictionary = {}
@@ -28,6 +37,11 @@ var _fields: Dictionary = {}
 var _submitters: Dictionary = {}
 var _frame_number := 0
 var _applying := false
+
+
+func _ready() -> void:
+	if theme == null:
+		theme = Palette.create(light_theme)
 
 
 ## Appends a streamed chunk. The first push after end starts a fresh response.

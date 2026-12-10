@@ -20,7 +20,7 @@ func _init(id: String) -> void:
 	placeholder.text = "..."
 	placeholder.custom_minimum_size.y = 32
 	placeholder.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	placeholder.add_theme_color_override("font_color", Color("#8995ab"))
+	placeholder.modulate.a = 0.67
 	placeholder.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	shell.add_child(placeholder)
 
