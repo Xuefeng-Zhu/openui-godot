@@ -440,7 +440,11 @@ static func _fields(schema: Dictionary, library: Library = null) -> PackedString
 	var properties: Dictionary = _option(schema, "properties", {})
 	var required: Array = _option(schema, "required", [])
 	for name: String in properties:
-		fields.append("%s%s: %s" % [name, "" if name in required else "?", _type(properties[name], library)])
+		var property: Dictionary = properties[name]
+		var type := _type(property, library)
+		if library != null and property.get("x-openui-binding") == true:
+			type = "$binding<%s>" % type
+		fields.append("%s%s: %s" % [name, "" if name in required else "?", type])
 	return fields
 
 

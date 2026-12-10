@@ -38,6 +38,7 @@ var id := ""
 var version := ""
 var load_error := ""
 var custom_builders: Dictionary = {}
+var contextual_builders: Dictionary = {}
 
 
 func _init(spec: Dictionary = {}) -> void:
@@ -81,7 +82,10 @@ func _init(spec: Dictionary = {}) -> void:
 
 ## Register a native Control factory before mounting a response. The object
 ## schema's property order defines the component's positional arguments.
-func register_component(name: String, props_schema: Dictionary, builder: Callable) -> Error:
+## With with_context, the builder also receives an OpenUIComponentContext.
+## Set x-openui-binding on a property to preserve a two-way $variable reference.
+func register_component(name: String, props_schema: Dictionary, builder: Callable,
+		with_context: bool = false) -> Error:
 	var identifier := RegEx.create_from_string(IDENTIFIER_PATTERN)
 	if not builder.is_valid() or identifier.search(name) == null:
 		return ERR_INVALID_PARAMETER
@@ -92,16 +96,21 @@ func register_component(name: String, props_schema: Dictionary, builder: Callabl
 	var required: Variant = props_schema.get("required", [])
 	if props_schema.get("type", "object") != "object" or not properties is Dictionary or not required is Array:
 		return ERR_INVALID_PARAMETER
+	var bindings := {}
 	for key: Variant in properties:
 		if not key is String or identifier.search(key) == null or not properties[key] is Dictionary:
 			return ERR_INVALID_PARAMETER
+		if properties[key].get("x-openui-binding") == true:
+			bindings[key] = true
 	for key: Variant in required:
 		if not properties.has(key):
 			return ERR_INVALID_PARAMETER
 	var schema := props_schema.duplicate(true)
-	components[name] = Signature.new(schema)
+	components[name] = Signature.new(schema, bindings)
 	definitions[name] = schema
 	custom_builders[name] = builder
+	if with_context:
+		contextual_builders[name] = true
 	return OK
 
 

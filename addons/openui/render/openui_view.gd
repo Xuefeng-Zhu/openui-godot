@@ -12,6 +12,7 @@ const Source = preload("../lang/openui_source.gd")
 const State = preload("../lang/openui_state.gd")
 const Diagnostic = preload("../lang/openui_error.gd")
 const Item = preload("openui_render_item.gd")
+const ComponentContext = preload("openui_component_context.gd")
 const Palette = preload("../theme/openui_theme.gd")
 const Markdown = preload("openui_markdown.gd")
 const Controls = preload("openui_controls.gd")
@@ -357,15 +358,16 @@ func _visit(element: Model.Element, key: String, parent: Control, scope: String,
 			parent.add_child(item.shell)
 		else:
 			item.shell.reparent(parent, false)
-	if item.shell.get_index() != index:
-		parent.move_child(item.shell, index)
+	var position := mini(index, parent.get_child_count() - 1)
+	if item.shell.get_index() != position:
+		parent.move_child(item.shell, position)
 	var builders := runtime.parser.library.custom_builders
 	var previous := item.control
 	if builders.has(element.type) and element.pending and is_instance_valid(previous):
 		element = item.element
 	var custom := builders.has(element.type)
 	if custom and not element.pending:
-		if not _update_custom(item, element, builders[element.type]):
+		if not _update_custom(item, element, builders[element.type], key):
 			if not is_instance_valid(previous):
 				item.placeholder.hide()
 				item.shell.hide()
@@ -401,12 +403,12 @@ func _visit(element: Model.Element, key: String, parent: Control, scope: String,
 	if animate and reveal and item.control.visible and not _revealing_ancestor(parent):
 		item.reveal()
 	if item.field != null:
-		if not _fields.has(item.scope):
-			_fields[item.scope] = []
-		_fields[item.scope].append(item.field)
+		_register_field(item.field, item.scope)
 	if element.type == "Modal":
 		item.control.backdrop.theme = theme
-	if not custom and item.control is Table:
+	if custom and item.context != null:
+		_update_custom_context(item, key)
+	elif not custom and item.control is Table:
 		_table_children(item, key)
 	elif item.body != null:
 		_children(item, key)
@@ -426,23 +428,78 @@ func _visit(element: Model.Element, key: String, parent: Control, scope: String,
 		parent.set_tab_title(index, str(element.props.get("trigger", "…")))
 
 
-func _update_custom(item: Item, element: Model.Element, builder: Callable) -> bool:
+func _update_custom(item: Item, element: Model.Element, builder: Callable, key: String) -> bool:
 	var props := element.props
-	if is_instance_valid(item.control) and item.element.type == element.type \
-			and Schema.json_equal(item.extra.get("custom_props"), props):
-		return true
-	var node: Variant = builder.call(props.duplicate(true)) if builder.is_valid() else null
+	if is_instance_valid(item.control) and item.element.type == element.type:
+		if Schema.json_equal(item.extra.get("custom_props"), props):
+			return true
+		if item.control.has_method(&"update_openui_props"):
+			item.control.call(&"update_openui_props", props.duplicate(true), item.context)
+			item.extra.custom_props = props.duplicate(true)
+			return true
+	var context: ComponentContext
+	var node: Variant
+	if builder.is_valid():
+		if runtime.parser.library.contextual_builders.has(element.type):
+			context = _create_component_context(key)
+			node = builder.call(props.duplicate(true), context)
+		else:
+			node = builder.call(props.duplicate(true))
 	if typeof(node) == TYPE_OBJECT and is_instance_valid(node) and node is Node \
 			and node.get_parent() == null and not node.is_queued_for_deletion():
 		if node is Control:
 			item.clear()
 			item.mount(node)
+			if context == null and node.has_method(&"update_openui_props"):
+				context = _create_component_context(key)
+			item.context = context
 			item.extra.custom_props = props.duplicate(true)
 			return true
 		node.free()
 	_render_errors.append(Diagnostic.make("runtime", Diagnostic.RENDER_ERROR,
 		"%s builder must return a new, unparented Control" % element.type, element.statement_id, element.type))
 	return false
+
+
+func _create_component_context(key: String) -> ComponentContext:
+	return ComponentContext.new(_custom_dispatch.bind(key), _custom_write_field.bind(key))
+
+
+func _update_custom_context(item: Item, key: String) -> void:
+	for binding: Dictionary in item.context._fields.values():
+		var field: Model.Field = binding.field
+		_register_field(field, item.scope)
+		var apply_value: Callable = binding.apply_value
+		if apply_value.is_valid():
+			var error: String = runtime.field_errors(item.scope).get(field.name, "")
+			apply_value.call(runtime.read_field(field, item.scope), error)
+	for slot: String in item.context._children:
+		var mount: Dictionary = item.context._children[slot]
+		if not is_instance_valid(mount.parent):
+			continue
+		var parent: Control = mount.parent
+		if parent == item.control or item.control.is_ancestor_of(parent):
+			var offset := mini(mount.first_index, parent.get_child_count())
+			_mount_children(Controls.elements(item.element.props.get(slot)), key, slot, parent, item.scope, offset)
+
+
+func _register_field(field: Model.Field, scope: String) -> void:
+	if not _fields.has(scope):
+		_fields[scope] = []
+	_fields[scope].append(field)
+
+
+func _custom_dispatch(context: ComponentContext, plan: Variant, validate: bool, key: String) -> bool:
+	var item: Item = _items.get(key)
+	if _applying or runtime == null or item == null or item.context != context:
+		return false
+	return await runtime.dispatch(plan, item.scope, _fields.get(item.scope, []), validate)
+
+
+func _custom_write_field(context: ComponentContext, field: Model.Field, value: Variant, key: String) -> void:
+	var item: Item = _items.get(key)
+	if not _applying and runtime != null and item != null and item.context == context:
+		runtime.write_field(field, value, item.scope)
 
 
 static func _revealing_ancestor(parent: Node) -> bool:
@@ -476,18 +533,21 @@ func _table_children(item: Item, key: String) -> void:
 
 func _children(item: Item, key: String) -> void:
 	var children := Controls.children(item)
-	var counts := {}
 	var index := Controls.child_offset(item)
 	for slot: String in children:
-		var elements: Array = children[slot]
-		for child: Variant in elements:
-			if child is Model.Element:
-				var id := JSON.stringify([slot, child.statement_id])
-				var occurrence: int = counts.get(id, 0)
-				counts[id] = occurrence + 1
-				var child_key := "%s/%s:%d" % [key, id, occurrence]
-				_visit(child, child_key, item.body, item.scope, index)
-				index += 1
+		index = _mount_children(children[slot], key, slot, item.body, item.scope, index)
+
+
+func _mount_children(elements: Array, key: String, slot: String, parent: Control, scope: String, index: int) -> int:
+	var counts := {}
+	for child: Model.Element in elements:
+		var occurrence: int = counts.get(child.statement_id, 0)
+		counts[child.statement_id] = occurrence + 1
+		var id := JSON.stringify([slot, child.statement_id])
+		var child_key := "%s/%s:%d" % [key, id, occurrence]
+		_visit(child, child_key, parent, scope, index)
+		index += 1
+	return index
 
 
 func _activate(key: String) -> void:

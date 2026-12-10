@@ -3,6 +3,7 @@ extends RefCounted
 
 const Model = preload("../lang/openui_model.gd")
 const Palette = preload("../theme/openui_theme.gd")
+const ComponentContext = preload("openui_component_context.gd")
 
 const Shimmer = preload("openui_skeleton.gdshader")
 
@@ -30,6 +31,7 @@ var body: Control
 var extra: Dictionary = {}
 var element: Model.Element
 var field: Model.Field
+var context: ComponentContext
 var scope := ""
 var seen := 0
 
@@ -91,4 +93,5 @@ func clear() -> void:
 	control = null
 	body = null
 	field = null
+	context = null
 	extra.clear()

@@ -126,4 +126,17 @@ static func json_equal(left: Variant, right: Variant) -> bool:
 			if not right.has(key) or not json_equal(left[key], right[key]):
 				return false
 		return true
+	if left is Model.Binding:
+		return right is Model.Binding and left.name == right.name
+	if left is Model.Element:
+		return right is Model.Element and left.type == right.type and left.statement_id == right.statement_id \
+			and left.named == right.named and left.pending == right.pending and json_equal(left.props, right.props)
+	if left is Model.Action:
+		return right is Model.Action and json_equal(left.steps, right.steps)
+	if left is Model.Step:
+		return right is Model.Step and left.name == right.name \
+			and json_equal(left.args, right.args) and json_equal(left.params, right.params)
+	if left is Model.Deferred:
+		return right is Model.Deferred and left.statement_id == right.statement_id \
+			and json_equal(left.expression, right.expression) and json_equal(left.locals, right.locals)
 	return left == right

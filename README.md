@@ -165,10 +165,27 @@ func build_inventory_slot(props: Dictionary) -> Control:
 
 The order of `properties` defines the positional arguments in
 `InventorySlot("Field kit", 6)`. The builder receives evaluated props and
-returns a new, unparented Control. The view builds a replacement when props
-change and keeps the last good Control until the builder returns a valid
-replacement. Invalid returns produce a `render-error` with the statement and
-component in the frame and through `errors_changed` for completed responses.
+returns a new, unparented Control. A Control can keep its identity and local
+state by implementing `update_openui_props(props: Dictionary, context: OpenUIComponentContext)`.
+The factory initializes the Control, and the view calls the update method
+when evaluated props change. For factories that rebuild, an invalid return
+keeps the last good Control and produces a `render-error` in the frame and
+through `errors_changed` on completed responses.
+
+Pass `true` as the fourth argument to `register_component()` to give the
+factory a second argument of type `OpenUIComponentContext`.
+
+- `context.mount_children("children", container)` mounts a component-valued
+  prop in a Control owned by the factory. An optional index leaves room for
+  the factory's native children.
+- `await context.dispatch(props.action)` runs an evaluated action with the
+  nearest form's values and validation.
+- `context.bind_field(name, component_type, value, apply_value, rules)`
+  registers a field in the current scope. Connect the returned Callable to
+  the Control's change signal. The view calls `apply_value(value, error)`
+  while rendering. Set `"x-openui-binding": true` on the value property's
+  schema to pass a Lang `$variable` binding through to the field.
+
 Registration returns a Godot `Error` and rejects invalid or occupied names.
 [Signal Ridge InventorySlot](examples/chat/inventory_slot.gd)
 
@@ -248,7 +265,7 @@ and fake transports. [Godot tests workflow](.github/workflows/test.yml)
 | Native modal overlay | 8/8 |
 | Native table | 6/6 |
 | Native date picker | 7/7 |
-| Custom component registration and factory recovery | 15/15 |
+| Custom component registration, factory recovery, and context | 24/24 |
 | Bundled themes and custom overrides | 5/5 |
 
 ### Streaming benchmark
@@ -285,7 +302,7 @@ benchmark excludes frame waits, layout, network I/O, and GPU drawing.
 | Tables and lists | Tabular grids with ten rows per page and embedded Controls, editable grid cells, and key/value rows | Read-only table columns share a grid and use basic text and number alignment. |
 | Images and cards | HTTP(S) PNG, JPEG, and WebP, image grids, and bundled card variants | Image gallery modal previews and some whole-card actions are pending. |
 | Charts | Bar, horizontal and stacked bar, line, area, pie, radial, radar, and scatter | Natural interpolation uses straight segments. Scatter uses x and y only. |
-| Custom components | Registered factories build native Controls from evaluated LibrarySpec props. The generated prompt includes their signatures. | A prop change recreates the Control. Keep persistent state in the host. |
+| Custom components | Registered factories build native Controls from evaluated LibrarySpec props. The generated prompt includes their signatures. | An optional update method retains the Control across prop changes. |
 
 ## Architecture and exports
 
