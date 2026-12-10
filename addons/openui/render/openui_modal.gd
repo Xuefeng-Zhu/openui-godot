@@ -4,7 +4,7 @@ extends Control
 signal dismissed
 
 const STACK_META := &"_openui_modals"
-const WIDTHS := {"sm": 360, "md": 520, "lg": 760}
+const Palette = preload("../theme/openui_theme.gd")
 
 var body := VBoxContainer.new()
 var backdrop := ColorRect.new()
@@ -15,6 +15,7 @@ var _layer := CanvasLayer.new()
 var _scroll := ScrollContainer.new()
 var _return_focus: Control
 var _open := false
+var _preferred_width := 0
 
 
 func _init() -> void:
@@ -22,7 +23,6 @@ func _init() -> void:
 	add_child(_layer)
 	_layer.add_child(backdrop)
 	backdrop.hide()
-	backdrop.color = Color(0.02, 0.04, 0.08, 0.72)
 	backdrop.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	backdrop.gui_input.connect(_backdrop_input)
 	var center := CenterContainer.new()
@@ -58,10 +58,10 @@ func _ready() -> void:
 	_sync_visibility()
 
 
-func configure(title: String, width: String, open: bool, palette: Theme) -> void:
-	backdrop.theme = palette
+func configure(title: String, width: String, open: bool) -> void:
+	backdrop.color = Palette.color(backdrop, "backdrop", "OpenUIModal")
 	_title.text = title
-	panel.set_meta("preferred_width", WIDTHS.get(width, WIDTHS.md))
+	_preferred_width = Palette.metric(backdrop, "width_" + (width if width in ["sm", "md", "lg"] else "md"), "OpenUIModal")
 	_fit()
 	set_open(open)
 
@@ -75,7 +75,7 @@ func _fit() -> void:
 	if not is_inside_tree():
 		return
 	var viewport_size := get_viewport_rect().size
-	panel.custom_minimum_size.x = minf(panel.get_meta("preferred_width", WIDTHS.md), viewport_size.x * 0.92)
+	panel.custom_minimum_size.x = minf(_preferred_width, viewport_size.x * 0.92)
 	_scroll.custom_minimum_size.y = minf(body.get_combined_minimum_size().y, viewport_size.y * 0.72)
 
 

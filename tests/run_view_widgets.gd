@@ -5,6 +5,7 @@ const Suite = preload("fixture_suite.gd")
 const Calendar = preload("../addons/openui/render/openui_calendar.gd")
 const Table = preload("../addons/openui/render/openui_table.gd")
 const View = preload("../addons/openui/render/openui_view.gd")
+const Palette = preload("../addons/openui/theme/openui_theme.gd")
 
 const MODAL_SOURCE := """
 root = Stack([launch, dialog])
@@ -24,9 +25,11 @@ func _run() -> void:
 	var modal := await _check_modal()
 	var tables := await _check_table()
 	var dates := await _check_dates()
+	var themes := _check_themes()
 	quit(Suite.report("OpenUI native modal", modal, 8, 8)
 		| Suite.report("OpenUI native table", tables, 6, 6)
-		| Suite.report("OpenUI native calendar", dates, 7, 7))
+		| Suite.report("OpenUI native calendar", dates, 7, 7)
+		| Suite.report("OpenUI themes", themes, 5, 5))
 
 
 func _mount() -> View:
@@ -36,6 +39,41 @@ func _mount() -> View:
 	root.add_child(view)
 	view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	return view
+
+
+func _check_themes() -> int:
+	var passed := 0
+	var view := View.new()
+	var overrides := Theme.new()
+	overrides.set_color("backdrop", "OpenUIModal", Color.DARK_BLUE)
+	overrides.set_constant("width_sm", "OpenUIModal", 300)
+	overrides.set_constant("min_height", "OpenUISkeleton", 52)
+	overrides.set_font_size("heading", "OpenUIText", 31)
+	view.custom_theme = overrides
+	view.animate = false
+	root.add_child(view)
+	view.push('root = Stack([missing])\n')
+	view.flush_pending_render()
+	var missing := view.control_for("missing")
+	passed += _expect(missing is Panel and missing.custom_minimum_size.y == 52
+		and missing.get_theme_stylebox("panel") is StyleBoxFlat, "custom size and bundled skeleton style merge")
+	view.set_response('root = Modal("Preview", true, [title], "sm")\ntitle = TextContent("Heading", "large")')
+	var modal := view.control_for("root")
+	var title := view.control_for("title") as RichTextLabel
+	var dark := modal.panel.get_theme_stylebox("panel") as StyleBoxFlat
+	passed += _expect(modal.backdrop.color == Color.DARK_BLUE and modal.panel.custom_minimum_size.x == 300
+		and "[font_size=31]" in title.text, "modal and title consume the configured theme values")
+	view.light_theme = true
+	var light := modal.panel.get_theme_stylebox("panel") as StyleBoxFlat
+	passed += _expect(dark.bg_color != light.bg_color and modal.backdrop.color == Color.DARK_BLUE,
+		"palette switch updates a mounted modal and keeps overrides")
+	view.custom_theme = null
+	passed += _expect(modal.backdrop.color == Palette.LIGHT.get_color("backdrop", "OpenUIModal")
+		and "[font_size=23]" in title.text, "clearing overrides restores the bundled values")
+	passed += _expect(not overrides.has_stylebox("panel", "PanelContainer")
+		and Palette.DARK.get_constant("width_sm", "OpenUIModal") == 360, "merging does not mutate either input")
+	view.free()
+	return passed
 
 
 func _check_modal() -> int:

@@ -6,6 +6,7 @@ const Item = preload("openui_render_item.gd")
 const Model = preload("../lang/openui_model.gd")
 const Runtime = preload("../lang/openui_runtime.gd")
 const Values = preload("../lang/openui_values.gd")
+const Palette = preload("../theme/openui_theme.gd")
 
 const TYPES := {
 	"Input": "input", "Select": "select", "TextArea": "textarea", "DatePicker": "DatePicker",
@@ -84,7 +85,9 @@ static func update(item: Item, runtime: Runtime) -> void:
 				area.set_caret_line(mini(line, area.get_line_count() - 1))
 				area.set_caret_column(column)
 			area.placeholder_text = str(props.get("placeholder", ""))
-			area.custom_minimum_size.y = clampf(float(props.get("rows", 3)), 2, 12) * 23 + 14
+			var row_height := Palette.metric(area, "row_height", "OpenUITextArea")
+			var padding := Palette.metric(area, "extra_height", "OpenUITextArea")
+			area.custom_minimum_size.y = clampf(float(props.get("rows", 3)), 2, 12) * row_height + padding
 		"DatePicker":
 			var first := item.control.get_child(0) as Calendar
 			var last := item.control.get_child(1) as Calendar
@@ -242,7 +245,7 @@ static func _show_error(item: Item, runtime: Runtime) -> void:
 	if error == null and not message.is_empty():
 		error = Label.new()
 		error.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		error.add_theme_color_override("font_color", Color("#e56e80"))
+		error.theme_type_variation = &"OpenUIValidation"
 		item.extra.error = error
 		item.shell.add_child(error)
 	if error != null:

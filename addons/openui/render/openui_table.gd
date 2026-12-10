@@ -3,6 +3,7 @@ extends VBoxContainer
 
 const Model = preload("../lang/openui_model.gd")
 const Values = preload("../lang/openui_values.gd")
+const Palette = preload("../theme/openui_theme.gd")
 const PAGE_SIZE := 10
 
 signal page_changed
@@ -73,11 +74,13 @@ func configure(columns: Array) -> void:
 		cell.queue_free()
 	while grid.get_child_count() < cell_count:
 		_add_cell()
+	var min_width := Palette.metric(grid, "min_width", "OpenUITableCell")
 	for index: int in cell_count:
 		var header := index < width
 		var panel := grid.get_child(index) as PanelContainer
 		panel.theme_type_variation = &"OpenUITableHeader" if header else &"OpenUITableCell"
 		var label := panel.get_child(0).get_child(0) as Label
+		label.custom_minimum_size.x = min_width
 		var value: Variant = headings[index] if header else data[index - width]
 		label.horizontal_alignment = alignment[index % width]
 		label.visible = not value is Model.Element
@@ -96,7 +99,6 @@ func _add_cell() -> void:
 	panel.add_child(column)
 	var label := Label.new()
 	label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	label.custom_minimum_size.x = 75
 	column.add_child(label)
 	grid.add_child(panel)
 

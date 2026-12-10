@@ -3,7 +3,8 @@ extends Control
 ## Draws the bundled chart variants using the active Godot theme.
 
 const Model = preload("../lang/openui_model.gd")
-const DEFAULT_COLORS := ["#5e91ff", "#40c8aa", "#ffb66b", "#b797ff", "#ed789a", "#78b7db"]
+const Palette = preload("../theme/openui_theme.gd")
+const SERIES_COLORS := 6
 
 var _kind := ""
 var _props: Dictionary = {}
@@ -45,10 +46,12 @@ func configure(element: Model.Element) -> void:
 			if series is Model.Element and series.props.has("category"):
 				_names.append(series.props.category)
 				_sets.append(series.props.get("values", []))
-	var height := float(_props.get("height", 235))
-	custom_minimum_size = Vector2(208, clampf(height, 125, 640))
+	var height := float(_props.get("height", Palette.metric(self, "height", "OpenUIChart")))
+	var min_height := Palette.metric(self, "min_height", "OpenUIChart")
+	var max_height := Palette.metric(self, "max_height", "OpenUIChart")
+	custom_minimum_size = Vector2(Palette.metric(self, "min_width", "OpenUIChart"), clampf(height, min_height, max_height))
 	if _kind == "SingleStackedBarChart":
-		custom_minimum_size.y = 100
+		custom_minimum_size.y = Palette.metric(self, "stacked_height", "OpenUIChart")
 	queue_redraw()
 
 
@@ -69,9 +72,7 @@ func _draw() -> void:
 
 
 func _color(index: int) -> Color:
-	var slot := index % DEFAULT_COLORS.size()
-	var name := StringName("series_%d" % slot)
-	return get_theme_color(name, "OpenUIChart") if has_theme_color(name, "OpenUIChart") else Color(DEFAULT_COLORS[slot])
+	return Palette.color(self, "series_%d" % (index % SERIES_COLORS), "OpenUIChart")
 
 
 func _ink() -> Color:
@@ -80,15 +81,17 @@ func _ink() -> Color:
 
 func _text(value: String, baseline: Vector2, width: float = -1) -> void:
 	if width == -1 or width > 0:
-		draw_string(get_theme_default_font(), baseline, value, HORIZONTAL_ALIGNMENT_LEFT, width, 12, _ink())
+		draw_string(get_theme_default_font(), baseline, value, HORIZONTAL_ALIGNMENT_LEFT, width,
+			Palette.font_size(self, "label", "OpenUIChart"), _ink())
 
 
 func _legend() -> void:
 	var x := 12.0
 	var font := get_theme_default_font()
+	var size_px := Palette.font_size(self, "label", "OpenUIChart")
 	for index: int in _names.size():
 		var title := str(_names[index])
-		var width := minf(110, font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x)
+		var width := minf(110, font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, size_px).x)
 		if x + width + 19 > size.x:
 			break
 		draw_circle(Vector2(x + 4, size.y - 13), 4, _color(index), true, -1, true)
@@ -172,7 +175,7 @@ func _tick_label(value: float, step: float) -> String:
 
 
 func _axes(plot: Rect2, horizontal: bool, step: float) -> void:
-	var grid := Color(_ink(), 0.19)
+	var grid := Palette.color(self, "grid", "OpenUIChart")
 	var intervals := roundi((_range.y - _range.x) / step)
 	for index: int in range(intervals + 1):
 		var ratio := float(index) / intervals
@@ -284,11 +287,12 @@ func _radar() -> void:
 		return
 	var center := Vector2(size.x * 0.5, (size.y - 25) * 0.5)
 	var radius := maxf(2, minf((size.y - 70) * 0.5, size.x * 0.28))
+	var grid := Palette.color(self, "grid", "OpenUIChart")
 	var units := PackedVector2Array()
 	for index: int in count:
 		var unit := Vector2.from_angle(-PI * 0.5 + index * TAU / count)
 		units.append(unit)
-		draw_line(center, center + unit * radius, Color(_ink(), 0.20))
+		draw_line(center, center + unit * radius, grid)
 		var label := center + unit * (radius + 15)
 		_text(str(_labels[index]), Vector2(clampf(label.x - 20, 1, size.x - 60), label.y + 4), 68)
 	for ring: int in range(1, 5):
@@ -296,7 +300,7 @@ func _radar() -> void:
 		for unit: Vector2 in units:
 			points.append(center + unit * radius * ring / 4.0)
 		points.append(points[0])
-		draw_polyline(points, Color(_ink(), 0.20), 1, true)
+		draw_polyline(points, grid, 1, true)
 	var limits := _limits(count, false)
 	for index: int in _sets.size():
 		var series: Array = _sets[index]

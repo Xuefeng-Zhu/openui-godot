@@ -103,14 +103,13 @@ func _ready() -> void:
 func _set_theme(light: bool) -> void:
 	_light = light
 	theme = Palette.create(light)
-	var colors: Dictionary = Palette.LIGHT if light else Palette.DARK
 	var bold := theme.get_font("bold_font", "RichTextLabel")
 	theme.set_type_variation("ChatTitle", "Label")
 	theme.set_font("font", "ChatTitle", bold)
 	theme.set_type_variation("ChatMuted", "Label")
-	theme.set_color("font_color", "ChatMuted", Color(colors.muted))
+	theme.set_color("font_color", "ChatMuted", theme.get_color("muted", "OpenUIText"))
 	theme.set_type_variation("ChatAccent", "Label")
-	theme.set_color("font_color", "ChatAccent", Color(colors.accent))
+	theme.set_color("font_color", "ChatAccent", theme.get_color("accent", "OpenUI"))
 	theme.set_font("font", "ChatAccent", bold)
 	_background.color = Palette.background(light)
 	_theme_button.text = "Dark theme" if light else "Light theme"

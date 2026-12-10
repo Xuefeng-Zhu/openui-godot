@@ -10,11 +10,12 @@ const Item = preload("openui_render_item.gd")
 const Model = preload("../lang/openui_model.gd")
 const Runtime = preload("../lang/openui_runtime.gd")
 const Values = preload("../lang/openui_values.gd")
+const Palette = preload("../theme/openui_theme.gd")
 
 const CHARTS := ["BarChart", "LineChart", "AreaChart", "RadarChart", "HorizontalBarChart",
 	"PieChart", "RadialChart", "SingleStackedBarChart", "ScatterChart"]
 const STACKS := {"Stack": "children", "Card": "children", "Buttons": "buttons"}
-const GAPS := {"none": 0, "xs": 4, "s": 8, "m": 12, "l": 16, "xl": 24, "2xl": 32}
+const GAPS := ["none", "xs", "s", "m", "l", "xl", "2xl"]
 
 
 static func create(item: Item, activate: Callable, edit: Callable, open_link: Callable) -> void:
@@ -184,7 +185,8 @@ static func _layout(item: Item) -> void:
 		item.extra.erase("caption")
 		if item.element.type == "Card":
 			heading(item, item.body, "caption")
-	var gap: int = GAPS.get(props.get("gap", "m"), 12)
+	var size: String = props.get("gap", "m")
+	var gap := Palette.metric(item.body, "gap_" + (size if size in GAPS else "m"), "OpenUILayout")
 	if item.body is FlowContainer:
 		item.body.add_theme_constant_override("h_separation", gap)
 		item.body.add_theme_constant_override("v_separation", gap)

@@ -1,6 +1,7 @@
 extends TextureRect
 ## Loads a raster over HTTP(S) while keeping the image's layout space reserved.
 
+const Palette = preload("../theme/openui_theme.gd")
 const MAX_BYTES := 8 * 1024 * 1024
 const MAX_PIXELS := 16 * 1024 * 1024
 
@@ -15,7 +16,6 @@ func _init() -> void:
 	expand_mode = EXPAND_IGNORE_SIZE
 	stretch_mode = STRETCH_KEEP_ASPECT_CENTERED
 	size_flags_horizontal = SIZE_EXPAND_FILL
-	custom_minimum_size = Vector2(120, 144)
 	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_status.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -24,7 +24,9 @@ func _init() -> void:
 	_status.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 
 
-func configure(source: String, alt: String, enabled: bool) -> void:
+func configure(source: String, alt: String, enabled: bool, dimensions := Vector2.ZERO) -> void:
+	custom_minimum_size = dimensions if dimensions != Vector2.ZERO else Vector2(
+		Palette.metric(self, "min_width", "OpenUIImage"), Palette.metric(self, "min_height", "OpenUIImage"))
 	tooltip_text = alt
 	if source == _source and alt == _alt and enabled == _enabled and not _status.text.is_empty():
 		return

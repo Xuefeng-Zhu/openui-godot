@@ -1,12 +1,14 @@
 extends RefCounted
 ## Converts a small Markdown subset to escaped RichTextLabel BBCode.
 
+const Palette = preload("../theme/openui_theme.gd")
+
 static var _inline_pattern := RegEx.create_from_string(
 	"(`[^`]+`)|\\[([^\\]\\n]+)\\]\\(([^\\s()]+)\\)|(\\*\\*|__)(.+?)\\4|(\\*|_)(.+?)\\6")
 static var _list_pattern := RegEx.create_from_string("^\\s*(?:([-*+])|([0-9]+)[.)])\\s+(.+)$")
 
 
-static func convert(markdown: String) -> String:
+static func convert(markdown: String, rich: RichTextLabel) -> String:
 	var output := PackedStringArray()
 	var code := false
 	for line: String in markdown.replace("\r\n", "\n").split("\n"):
@@ -17,7 +19,8 @@ static func convert(markdown: String) -> String:
 			output.append(escape(line))
 		elif line.begins_with("#") and line.get_slice(" ", 0).strip_edges(true, false).replace("#", "").is_empty() and " " in line:
 			var level := line.find(" ")
-			output.append("[font_size=%d][b]%s[/b][/font_size]" % [maxi(17, 28 - 3 * level), _inline(line.substr(level + 1))])
+			var font := Palette.font_size(rich, "markdown_h%d" % mini(level, 4), "OpenUIText")
+			output.append("[font_size=%d][b]%s[/b][/font_size]" % [font, _inline(line.substr(level + 1))])
 		else:
 			var item := _list_pattern.search(line)
 			if item != null:

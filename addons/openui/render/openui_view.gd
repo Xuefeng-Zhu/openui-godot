@@ -30,9 +30,13 @@ var load_remote_images := true
 	set(value):
 		light_theme = value
 		if is_node_ready():
-			theme = Palette.create(light_theme)
-			if runtime != null and runtime.frame != null:
-				_render(runtime.frame)
+			_apply_theme()
+## Optional overrides merged with the active bundled palette.
+@export var custom_theme: Theme:
+	set(value):
+		custom_theme = value
+		if is_node_ready():
+			_apply_theme()
 
 var runtime: Runtime
 
@@ -47,9 +51,17 @@ var _pending_frame: Model.Result
 
 
 func _ready() -> void:
-	if theme == null:
-		theme = Palette.create(light_theme)
+	if theme == null or custom_theme != null:
+		_apply_theme()
 	set_process(_pending_frame != null)
+
+
+func _apply_theme() -> void:
+	theme = Palette.create(light_theme)
+	if custom_theme != null:
+		theme.merge_with(custom_theme)
+	if runtime != null and runtime.frame != null:
+		_render(runtime.frame)
 
 
 ## Appends a streamed chunk. The first push after end starts a fresh response.
@@ -224,6 +236,8 @@ func _visit(element: Model.Element, key: String, parent: Control, scope: String,
 		if not _fields.has(item.scope):
 			_fields[item.scope] = []
 		_fields[item.scope].append(item.field)
+	if element.type == "Modal":
+		item.control.backdrop.theme = theme
 	if not custom and item.control is Table:
 		_table_children(item, key)
 	elif item.body != null:
@@ -236,7 +250,7 @@ func _visit(element: Model.Element, key: String, parent: Control, scope: String,
 		if not requested:
 			item.extra.erase("dismissed")
 		item.control.configure(str(element.props.get("title", "")), str(element.props.get("size", "md")),
-			requested and not item.extra.get("dismissed", false), theme)
+			requested and not item.extra.get("dismissed", false))
 		item.shell.show()
 	else:
 		item.shell.show()

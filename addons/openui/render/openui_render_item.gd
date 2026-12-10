@@ -2,6 +2,7 @@ extends RefCounted
 ## One retained component, with a stable outer node and replaceable native content.
 
 const Model = preload("../lang/openui_model.gd")
+const Palette = preload("../theme/openui_theme.gd")
 
 const Shimmer = preload("openui_skeleton.gdshader")
 
@@ -36,20 +37,23 @@ var seen := 0
 func _init(id: String) -> void:
 	shell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	shell.set_meta("openui_statement", id)
-	placeholder.custom_minimum_size = Vector2(0, 32)
 	placeholder.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	shell.add_child(placeholder)
 
 
 func update_placeholder(animate: bool, palette: Theme) -> void:
-	var style := palette.get_stylebox("panel", "OpenUISkeleton")
+	var style_source := palette if palette.has_stylebox("panel", "OpenUISkeleton") else Palette.DARK
+	var style := style_source.get_stylebox("panel", "OpenUISkeleton")
+	placeholder.custom_minimum_size.y = Palette.metric(placeholder, "min_height", "OpenUISkeleton")
 	if placeholder.get_theme_stylebox("panel") != style:
 		placeholder.add_theme_stylebox_override("panel", style)
-	if animate and placeholder.material == null:
-		var shimmer := ShaderMaterial.new()
-		shimmer.shader = Shimmer
-		placeholder.material = shimmer
-	elif not animate:
+	if animate:
+		if placeholder.material == null:
+			var shimmer := ShaderMaterial.new()
+			shimmer.shader = Shimmer
+			placeholder.material = shimmer
+		placeholder.material.set_shader_parameter("shimmer_tint", Palette.color(placeholder, "shimmer", "OpenUISkeleton"))
+	else:
 		placeholder.material = null
 
 

@@ -9,6 +9,7 @@ const Text = preload("openui_text.gd")
 const Markdown = preload("openui_markdown.gd")
 const Modal = preload("openui_modal.gd")
 const Values = preload("../lang/openui_values.gd")
+const Palette = preload("../theme/openui_theme.gd")
 
 const BLOCKS := ["SnippetCardBlock", "OverviewCardBlock", "ContextCardBlock",
 	"CompositeCardBlock", "VisualCardBlock"]
@@ -67,7 +68,6 @@ static func create(item: Item, activate: Callable, edit: Callable, open_link: Ca
 		"ListItem":
 			var box := HBoxContainer.new()
 			var image := ImageView.new()
-			image.custom_minimum_size = Vector2(54, 54)
 			image.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 			item.extra.image = image
 			box.add_child(image)
@@ -95,8 +95,6 @@ static func create(item: Item, activate: Callable, edit: Callable, open_link: Ca
 				var body := VBoxContainer.new()
 				box.add_child(body)
 				panel.add_child(box)
-				if kind == "_CarouselSlide":
-					panel.custom_minimum_size.x = 280
 				item.mount(panel, body)
 			elif kind in BLOCKS:
 				var grid := GridContainer.new()
@@ -121,16 +119,17 @@ static func update(item: Item, runtime: Runtime, load_images: bool) -> void:
 			var thumb: TextureRect = item.extra.image
 			var large := kind == "ImageTextLarge"
 			box.vertical = large or props.get("layout") == "vertical"
-			var edge := clampf(float(props.get("imageSize", 56)), 24, 192)
-			thumb.custom_minimum_size = Vector2(edge, 132 if large else edge)
+			var edge := clampf(float(props.get("imageSize", Palette.metric(thumb, "thumbnail_size", "OpenUIImage"))), 24, 192)
+			var height := float(Palette.metric(thumb, "hero_height", "OpenUIImage")) if large else edge
 			thumb.size_flags_horizontal = Control.SIZE_EXPAND_FILL if large else Control.SIZE_SHRINK_CENTER
-			thumb.configure(str(props.get("src", "")), str(props.get("alt", "")), load_images)
+			thumb.configure(str(props.get("src", "")), str(props.get("alt", "")), load_images, Vector2(edge, height))
 			_set_caption(item, Values.string(props.get("title")), Values.string(props.get("subtitle")), props.get("bold", false))
 		"ListItem":
 			var content: Dictionary = props.get("image", {})
 			var image: TextureRect = item.extra.image
 			image.visible = content.has("src")
-			image.configure(str(content.get("src", "")), str(content.get("alt", "")), load_images)
+			var edge := Palette.metric(image, "icon_size", "OpenUIImage")
+			image.configure(str(content.get("src", "")), str(content.get("alt", "")), load_images, Vector2(edge, edge))
 			var button: Button = item.extra.button
 			var subtitle := Values.string(props.get("subtitle"))
 			var hint := Values.string(props.get("actionLabel"))
@@ -148,6 +147,8 @@ static func update(item: Item, runtime: Runtime, load_images: bool) -> void:
 				_set_caption(item, title if title is String else "", Values.string(props.get("body")), true)
 				if props.get("bgColor") == "gray":
 					item.control.theme_type_variation = &"OpenUIInset"
+		"_CarouselSlide":
+			item.control.custom_minimum_size.x = Palette.metric(item.control, "slide_width", "OpenUICarousel")
 		_:
 			if kind in BLOCKS:
 				var grid := item.control as GridContainer
@@ -197,7 +198,7 @@ static func _set_caption(item: Item, title: String, subtitle: String, bold: bool
 	if bold:
 		text = "[b]%s[/b]" % text
 	if not subtitle.is_empty():
-		text += ("\n" if not title.is_empty() else "") + Markdown.convert(subtitle)
+		text += ("\n" if not title.is_empty() else "") + Markdown.convert(subtitle, label)
 	if label.text != text:
 		label.text = text
 	label.visible = not (title.is_empty() and subtitle.is_empty())

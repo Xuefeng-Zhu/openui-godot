@@ -6,7 +6,7 @@ Stream an LLM response into native Godot Controls. OpenUI Godot turns [OpenUI La
 
 ![Signal Ridge chat showing a generated inventory table and field kit reservation controls](docs/screenshots/chat-dark.png)
 
-[Mission briefing in light theme](docs/screenshots/chat-light.png) · [Gallery in dark theme](docs/screenshots/gallery-dark.png) · [Gallery in light theme](docs/screenshots/gallery-light.png)
+[Mission briefing in light theme](docs/screenshots/chat-light.png) · [Gallery in dark theme](docs/screenshots/gallery-dark.png) · [Gallery in light theme](docs/screenshots/gallery-light.png) · [Modal with a paginated table and date picker](docs/screenshots/native-widgets-dark.png)
 
 ## Install
 
@@ -146,6 +146,22 @@ returns a new, unparented Control. The view keeps that Control while its
 props stay equal and replaces it when they change. Registration returns a
 Godot `Error` and rejects invalid or occupied names.
 [Signal Ridge InventorySlot](examples/chat/inventory_slot.gd)
+
+## Customize the theme
+
+Open `addons/openui/themes/openui_dark.tres` or `openui_light.tres` in Godot's
+Theme editor to see the native control styles and the OpenUI theme properties.
+Set **Custom Theme** on an `OpenUIView` in the Inspector, or assign your
+resource before or after mounting a response.
+
+```gdscript
+view.custom_theme = preload("res://ui/my_openui_theme.tres")
+```
+
+OpenUIView merges your resource over its dark or light palette. You can
+override a single entry, such as the `OpenUIChart` color `series_0` or the
+`OpenUIModal` constant `width_md`. The view keeps your overrides when
+`light_theme` changes. Assign `null` to restore the active bundled palette.
 
 ## Conformance
 

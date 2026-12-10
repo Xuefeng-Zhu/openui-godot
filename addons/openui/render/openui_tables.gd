@@ -7,6 +7,7 @@ const Runtime = preload("../lang/openui_runtime.gd")
 const Calendar = preload("openui_calendar.gd")
 const Table = preload("openui_table.gd")
 const Values = preload("../lang/openui_values.gd")
+const Palette = preload("../theme/openui_theme.gd")
 
 const TYPES := ["Table", "EditableTable", "EntityList"]
 
@@ -30,7 +31,6 @@ static func create(item: Item, activate: Callable, edit: Callable) -> void:
 		var tree := Tree.new()
 		tree.hide_root = true
 		tree.hide_folding = true
-		tree.custom_minimum_size = Vector2(180, 76)
 		tree.theme_changed.connect(_fit_rows.bind(tree))
 		item.mount(tree)
 
@@ -76,7 +76,10 @@ static func _fit_rows(tree: Tree) -> void:
 	var row_height := ceili(font_height) + 2 * tree.get_theme_constant("v_separation")
 	var padding := tree.get_theme_stylebox("panel").get_minimum_size().y
 	# Tree includes the hidden root and its separation when computing its scroll range.
-	tree.custom_minimum_size.y = clampf(ceilf(padding) + row_height * (root.get_child_count() + 1), 76, 280)
+	var min_height := Palette.metric(tree, "min_height", "OpenUIEntityList")
+	var max_height := Palette.metric(tree, "max_height", "OpenUIEntityList")
+	tree.custom_minimum_size = Vector2(Palette.metric(tree, "min_width", "OpenUIEntityList"),
+		clampf(ceilf(padding) + row_height * (root.get_child_count() + 1), min_height, max_height))
 
 
 static func _editable(item: Item, columns: Array, value: Variant) -> void:
