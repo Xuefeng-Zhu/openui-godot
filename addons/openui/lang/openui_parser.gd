@@ -36,14 +36,19 @@ func _init(spec: Library = null, implementations: Dictionary = {}) -> void:
 ## Once end() is called, the next push() starts a new response.
 func push(chunk: String) -> Model.Result:
 	if _ended != null:
-		_response = ""
-		_prefix = ""
-		_completed.clear()
-		_compiled.clear()
-		_depth_exceeded = false
-		_ended = null
+		begin_response()
 	_response += chunk
 	return _advance(false)
+
+
+## Discards the previous response, including an interrupted stream.
+func begin_response() -> void:
+	_response = ""
+	_prefix = ""
+	_completed.clear()
+	_compiled.clear()
+	_depth_exceeded = false
+	_ended = null
 
 
 ## Finalizes the pending tail, including any implicitly closed redefinition.

@@ -50,6 +50,12 @@ func push(chunk: String) -> Model.Result:
 	return runtime.push(chunk)
 
 
+## Begins a fresh stream while keeping the view's stored user state.
+func begin_response() -> void:
+	_ensure_runtime()
+	runtime.begin_response()
+
+
 ## Finalizes the stream and starts its tools.
 func end() -> Model.Result:
 	_ensure_runtime()

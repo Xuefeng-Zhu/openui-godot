@@ -4,7 +4,8 @@ extends RefCounted
 
 var _header := RegEx.create_from_string("^\\s*\\$?[A-Za-z_][A-Za-z0-9_]*\\s*=(?!=)")
 var _marker := RegEx.create_from_string(
-	"(?m)(?:^\\]\\]>openui:[a-z]+|\\]\\]>openui:content)(?:\\?[^\\r\\n]*)?(?=\\r?$)")
+	"(?m)(?:^\\]\\]>openui:[a-z]+|\\]\\]>openui:content)(?:\\?[^\\r\\n]*)?(?=\\r?$)"
+	+ "|^\\]\\]>openui:scripts [^\\r\\n]*(?=\\r?$)")
 var _tag := RegEx.create_from_string("^[A-Za-z0-9_+-]+(?=[ \\t\\r\\n]|$)")
 
 
@@ -15,7 +16,7 @@ func prepare(source: String, final: bool = true) -> String:
 	var in_block := false
 	var skip := false
 	var quote := ""
-	var lines := _content(source, final).split("\n")
+	var lines := message_content(source, final).split("\n")
 	for index: int in lines.size():
 		var line := lines[index] + ("\n" if index < lines.size() - 1 else "")
 		var trimmed := line.lstrip(" \t")
@@ -59,14 +60,15 @@ func prepare(source: String, final: bool = true) -> String:
 	return _strip_comments(fenced if not fenced.is_empty() else raw).strip_edges(true, false)
 
 
-func _content(source: String, final: bool) -> String:
+## Returns the last program section without storage markers or context.
+func message_content(source: String, final: bool = true) -> String:
 	const PREFIX := "]]>openui:"
 	if not final and not source.ends_with("\n"):
 		var last_line := source.substr(source.rfind("\n") + 1)
 		if not last_line.is_empty() and (PREFIX.begins_with(last_line) or last_line.begins_with(PREFIX)):
 			source = source.left(source.length() - last_line.length())
 		else:
-			var marker_index := source.rfind(PREFIX)
+			var marker_index := source.rfind("]]")
 			if marker_index >= 0:
 				var ending := source.substr(marker_index)
 				if "\n" not in ending and ("]]>openui:content".begins_with(ending)
@@ -77,8 +79,8 @@ func _content(source: String, final: bool) -> String:
 	var include := true
 	for marker: RegExMatch in _marker.search_all(source):
 		if include:
-			parts.append(source.substr(cursor, marker.get_start() - cursor))
-		var kind := marker.get_string().substr(PREFIX.length()).get_slice("?", 0)
+			parts.append(source.substr(cursor, marker.get_start() - cursor).trim_suffix("\n").trim_suffix("\r"))
+		var kind := marker.get_string().substr(PREFIX.length()).get_slice("?", 0).get_slice(" ", 0)
 		if kind == "content":
 			parts.clear()
 			include = true
@@ -89,9 +91,9 @@ func _content(source: String, final: bool) -> String:
 			cursor += 2
 		elif source.substr(cursor, 1) == "\n":
 			cursor += 1
-	if include:
+	if include and cursor < source.length():
 		parts.append(source.substr(cursor))
-	return "".join(parts)
+	return "\n".join(parts)
 
 
 func _fence_quote(line: String, quote: String, allow: bool) -> String:

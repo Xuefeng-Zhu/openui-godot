@@ -66,6 +66,13 @@ func push(chunk: String) -> Model.Result:
 	return load_program(parser.push(chunk))
 
 
+## Clears the previous response's parser and tools while retaining user state.
+func begin_response() -> void:
+	stop()
+	_program = null
+	parser.begin_response()
+
+
 ## Finishes the response and enables queries and mutations.
 func end() -> Model.Result:
 	if not _streaming and _program != null and _program.final:
