@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Schema = preload("../addons/openui/lang/openui_schema.gd")
 const FIXTURES := "res://tests/fixtures/1.0"
 
 
@@ -28,13 +29,13 @@ static func functions() -> Dictionary:
 
 static func subset(expected: Dictionary, actual: Dictionary) -> bool:
 	for key: String in expected:
-		if expected[key] != actual.get(key):
+		if not Schema.json_equal(expected[key], actual.get(key)):
 			return false
 	return true
 
 
 static func compare(expected: Variant, actual: Variant, label: String, failures: Array[String]) -> void:
-	if expected != actual:
+	if not Schema.json_equal(expected, actual):
 		failures.append("%s expected %s, got %s" % [label, JSON.stringify(expected), JSON.stringify(actual)])
 
 

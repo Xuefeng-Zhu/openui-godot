@@ -77,8 +77,11 @@ func _match_errors(expected: Array, actual: Array, failures: Array[String]) -> v
 	claims.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.size() > b.size())
 	var remaining := actual.duplicate()
 	for claim: Dictionary in claims:
-		var index := remaining.find_custom(func(error: Dictionary) -> bool:
-			return Suite.subset(claim, error))
+		var index := -1
+		for candidate: int in remaining.size():
+			if Suite.subset(claim, remaining[candidate]):
+				index = candidate
+				break
 		if index == -1:
 			failures.append("Expected error %s in %s" % [JSON.stringify(claim), JSON.stringify(actual)])
 		else:

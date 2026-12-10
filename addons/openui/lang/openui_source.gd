@@ -1,0 +1,133 @@
+class_name OpenUISource
+extends RefCounted
+## Selects the OpenUI program from a stored message or a Markdown response.
+
+var _header := RegEx.create_from_string("^\\s*\\$?[A-Za-z_][A-Za-z0-9_]*\\s*=(?!=)")
+var _marker := RegEx.create_from_string(
+	"(?m)(?:^\\]\\]>openui:[a-z]+|\\]\\]>openui:content)(?:\\?[^\\r\\n]*)?(?=\\r?$)")
+var _tag := RegEx.create_from_string("^[A-Za-z0-9_+-]+(?=[ \\t\\r\\n]|$)")
+
+
+func prepare(source: String, final: bool = true) -> String:
+	var blocks: Array[String] = []
+	var outside := PackedStringArray()
+	var in_block := false
+	var skip := false
+	var quote := ""
+	var lines := _content(source, final).split("\n")
+	for index: int in lines.size():
+		var line := lines[index] + ("\n" if index < lines.size() - 1 else "")
+		var trimmed := line.lstrip(" \t")
+		if quote.is_empty() and trimmed.begins_with("```") and trimmed.find("```", 3) < 0:
+			in_block = not in_block
+			if not in_block:
+				continue
+			var rest := trimmed.substr(3).lstrip(" \t")
+			var tag_match := _tag.search(rest)
+			skip = tag_match != null and tag_match.get_string() == "openui-js"
+			if tag_match != null and _header.search(rest) == null:
+				rest = rest.substr(tag_match.get_end()).lstrip(" \t")
+			if not skip:
+				blocks.append(rest if not rest.strip_edges().is_empty() else "")
+				quote = _fence_quote(rest, "", true)
+		elif not in_block:
+			outside.append(line)
+			quote = _fence_quote(line, quote, _header.search(line) != null)
+		elif not skip:
+			blocks[-1] += line
+			quote = _fence_quote(line, quote, true)
+	var raw := "".join(outside)
+	var fenced := "\n".join(blocks)
+	for block: String in blocks:
+		for line: String in block.split("\n"):
+			var trimmed := line.strip_edges()
+			if trimmed.is_empty() or trimmed.begins_with("#") or trimmed.begins_with("//"):
+				continue
+			if _header.search(line) != null:
+				return _strip_comments(fenced).strip_edges(true, false)
+			break
+	for line: String in outside:
+		if _header.search(line) != null:
+			return _strip_comments(raw).strip_edges(true, false)
+	return _strip_comments(fenced if not fenced.is_empty() else raw).strip_edges(true, false)
+
+
+func _content(source: String, final: bool) -> String:
+	const PREFIX := "]]>openui:"
+	if not final and not source.ends_with("\n"):
+		var last_line := source.substr(source.rfind("\n") + 1)
+		if not last_line.is_empty() and (PREFIX.begins_with(last_line) or last_line.begins_with(PREFIX)):
+			source = source.left(source.length() - last_line.length())
+		else:
+			var marker_index := source.rfind(PREFIX)
+			if marker_index >= 0:
+				var ending := source.substr(marker_index)
+				if "\n" not in ending and ("]]>openui:content".begins_with(ending)
+						or ending.begins_with("]]>openui:content?")):
+					source = source.left(marker_index)
+	var parts := PackedStringArray()
+	var cursor := 0
+	var include := true
+	for marker: RegExMatch in _marker.search_all(source):
+		if include:
+			parts.append(source.substr(cursor, marker.get_start() - cursor))
+		var kind := marker.get_string().substr(PREFIX.length()).get_slice("?", 0)
+		if kind == "content":
+			parts.clear()
+			include = true
+		elif kind != "end":
+			include = false
+		cursor = marker.get_end()
+		if source.substr(cursor, 2) == "\r\n":
+			cursor += 2
+		elif source.substr(cursor, 1) == "\n":
+			cursor += 1
+	if include:
+		parts.append(source.substr(cursor))
+	return "".join(parts)
+
+
+func _fence_quote(line: String, quote: String, allow: bool) -> String:
+	if quote.is_empty() and not allow:
+		return ""
+	var index := 0
+	while index < line.length():
+		var character := line[index]
+		if not quote.is_empty():
+			if character == "\\":
+				index += 2
+				continue
+			if character == quote:
+				quote = ""
+		elif character == '"' or character == "'":
+			quote = character
+		elif character == "#" or (character == "/" and line.substr(index, 2) == "//"):
+			break
+		index += 1
+	return quote if quote == '"' else ""
+
+
+func _strip_comments(source: String) -> String:
+	var parts := PackedStringArray()
+	var quote := ""
+	var start := 0
+	var index := 0
+	while index < source.length():
+		var character := source[index]
+		if not quote.is_empty():
+			if character == "\\":
+				index += 2
+				continue
+			if character == quote:
+				quote = ""
+		elif character == '"' or character == "'":
+			quote = character
+		elif character == "#" or (character == "/" and source.substr(index, 2) == "//"):
+			parts.append(source.substr(start, index - start))
+			index = source.find("\n", index)
+			if index < 0:
+				return "".join(parts)
+			start = index
+		index += 1
+	parts.append(source.substr(start))
+	return "".join(parts)

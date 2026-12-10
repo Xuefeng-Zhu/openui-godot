@@ -1,0 +1,144 @@
+class_name OpenUILibrarySpec
+extends RefCounted
+## Loads a LibrarySpec and preserves JSON property order for positional arguments.
+## The original document remains available for prompt generation.
+
+const DEFAULT_PATH := "res://addons/openui/library/openui-library.json"
+const BUILTINS := ["Count", "First", "Last", "Sum", "Avg", "Min", "Max",
+	"Filter", "Sort", "Round", "Abs", "Floor", "Ceil", "Each"]
+const ACTIONS := ["Set", "Reset", "Run", "ToAssistant", "OpenUrl"]
+
+class Signature:
+	var properties: Dictionary
+	var required: Array
+	var bindable: Dictionary
+	var returns: Dictionary
+
+	func _init(schema: Dictionary = {}, bindings: Dictionary = {}, return_schema: Dictionary = {}) -> void:
+		properties = schema.get("properties", {})
+		required = schema.get("required", [])
+		bindable = bindings
+		returns = return_schema
+
+	func hint(name: String) -> String:
+		var labels := PackedStringArray()
+		for key: String in properties:
+			labels.append(key + ("*" if key in required else ""))
+		return "Signature: %s(%s). * marks required" % [name, ", ".join(labels)]
+
+
+var document: Dictionary
+var components: Dictionary = {}
+var functions: Dictionary = {}
+var actions: Dictionary = {}
+var definitions: Dictionary = {}
+var root := ""
+var id := ""
+var version := ""
+var load_error := ""
+
+
+func _init(spec: Dictionary = {}) -> void:
+	document = spec.duplicate(true)
+	var schema: Dictionary = document.get("schema", {})
+	definitions = schema.get("$defs", {})
+	root = str(document.get("root", "")) if document.get("root") != null else ""
+	id = str(document.get("id", ""))
+	version = str(document.get("version", ""))
+	var props: Dictionary = schema.get("properties", {})
+	var metadata: Dictionary = document.get("components", {})
+	var binding_pattern := RegEx.create_from_string("([A-Za-z_][A-Za-z0-9_]*)\\??\\s*:\\s*\\$binding\\s*<")
+	for name: String in props:
+		var rule: Dictionary = props[name]
+		var definition: Dictionary = definitions.get(ref_name(rule), definitions.get(name, rule))
+		var component_meta: Dictionary = metadata.get(name, {})
+		var bindings := {}
+		for binding: RegExMatch in binding_pattern.search_all(component_meta.get("signature", "")):
+			bindings[binding.get_string(1)] = true
+		components[name] = Signature.new(definition, bindings)
+	for name: String in schema.get("functions", {}):
+		var entry: Dictionary = schema.functions[name]
+		functions[name] = Signature.new(entry.get("params", {}), {}, entry.get("returns", {}))
+	for name: String in schema.get("actions", {}):
+		var entry: Dictionary = schema.actions[name]
+		actions[name] = Signature.new(entry.get("params", {}))
+	var names := unprefixed()
+	for name: String in ["Query", "Mutation", "Action", "true", "false", "null"]:
+		names[name] = true
+	var identifier := RegEx.create_from_string("^[A-Za-z_][A-Za-z0-9_]*$")
+	var occupied := {}
+	for group: Dictionary in [components, functions, actions]:
+		for name: String in group:
+			if occupied.has(name) or identifier.search(name) == null or name in BUILTINS or name in ACTIONS 					or (group == components and names.has(name)) or name in ["Query", "Mutation", "Action", "true", "false", "null"]:
+				load_error = "Invalid, duplicate, or reserved library name: %s" % name
+				return
+			occupied[name] = true
+	if not root.is_empty() and not components.has(root):
+		load_error = "The library root %s is not a component" % root
+
+
+## Load the bundled component library, or a host-provided LibrarySpec.
+## load_error describes a failed read, JSON parse, or invalid name.
+static func load_file(path: String = DEFAULT_PATH) -> RefCounted:
+	var script: Script = load("res://addons/openui/lang/openui_library_spec.gd")
+	var file := FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		var fallback: RefCounted = script.new()
+		fallback.load_error = "Cannot read LibrarySpec %s: %s" % [path, error_string(FileAccess.get_open_error())]
+		return fallback
+	return from_json(file.get_as_text())
+
+
+static func from_json(source: String) -> RefCounted:
+	var script: Script = load("res://addons/openui/lang/openui_library_spec.gd")
+	var decoder := JSON.new()
+	var status := decoder.parse(source)
+	if status != OK or not decoder.data is Dictionary or not decoder.data.get("schema") is Dictionary:
+		var fallback: RefCounted = script.new()
+		fallback.load_error = "Invalid LibrarySpec JSON at line %d: %s" % [decoder.get_error_line(), decoder.get_error_message()]
+		return fallback
+	return script.new(decoder.data)
+
+
+func unprefixed() -> Dictionary:
+	var names := {}
+	for name: String in BUILTINS + ACTIONS + functions.keys() + actions.keys():
+		names[name] = true
+	return names
+
+
+func slot(schema: Dictionary, depth: int = 0) -> String:
+	if depth >= 48:
+		return ""
+	var options := alternatives(schema)
+	if not options.is_empty():
+		var kind := slot(options[0], depth + 1)
+		for option: Dictionary in options:
+			if slot(option, depth + 1) != kind:
+				return ""
+		return kind
+	var name := ref_name(schema)
+	if components.has(name):
+		return "component"
+	if actions.has(name) or name in ["ActionExpression", "OpenUrl", "ToAssistant"]:
+		return "action"
+	return ""
+
+
+func data_schema(schema: Dictionary) -> Dictionary:
+	var seen := {}
+	var name := ref_name(schema)
+	while not name.is_empty() and slot(schema).is_empty() and not seen.has(name):
+		seen[name] = true
+		schema = definitions.get(name, {})
+		name = ref_name(schema)
+	return schema
+
+
+static func ref_name(schema: Dictionary) -> String:
+	var pointer: String = schema.get("$ref", "")
+	return pointer.substr(8).replace("~1", "/").replace("~0", "~") if pointer.begins_with("#/$defs/") else ""
+
+
+static func alternatives(schema: Dictionary) -> Array:
+	return schema.get("anyOf", schema.get("oneOf", []))
