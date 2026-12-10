@@ -4,6 +4,8 @@ extends Control
 const Client = preload("../../addons/openui/llm/openui_client.gd")
 const Prompt = preload("../../addons/openui/llm/openui_prompt.gd")
 const View = preload("../../addons/openui/render/openui_view.gd")
+const Library = preload("../../addons/openui/lang/openui_library.gd")
+const InventorySlot = preload("inventory_slot.gd")
 const Palette = preload("../../addons/openui/theme/openui_theme.gd")
 const RelayData = preload("relay_data.gd")
 const REPLAYS := "res://examples/chat/replays.json"
@@ -32,6 +34,7 @@ const NOTES_REQUEST := "Review field notes"
 @onready var _shortcut_notes: Button = %ShowNotes
 
 var _data := RelayData.new()
+var _library := Library.new()
 var _messages: Array[Dictionary] = []
 var _views: Array[View] = []
 var _active: View
@@ -53,6 +56,7 @@ func _ready() -> void:
 	_client.configure_from_environment()
 	_live = "--live" in flags and not _client.model.strip_edges().is_empty()
 	_set_theme("--light-theme" in flags)
+	_library.register_component("InventorySlot", InventorySlot.PROPS, InventorySlot.build)
 	if not _live:
 		var recordings: Variant = JSON.parse_string(FileAccess.get_file_as_string(REPLAYS))
 		if recordings is Dictionary:
@@ -80,7 +84,7 @@ func _ready() -> void:
 	scrollbar.value_changed.connect(_on_scroll_value_changed)
 
 	if _live:
-		var system := Prompt.generate(null, {
+		var system := Prompt.generate(_library, {
 			"tools": _data.tools.descriptions(),
 			"additionalRules": [
 				"The host is the Signal Ridge relay outpost. Use relay_inventory for supply counts.",
@@ -195,6 +199,7 @@ func _add_answer() -> View:
 	_transcript.add_child(caption)
 	var response := View.new()
 	response.light_theme = _light
+	response.library = _library
 	response.tools = _data.tools
 	response.load_remote_images = _live
 	response.action.connect(_on_view_action)

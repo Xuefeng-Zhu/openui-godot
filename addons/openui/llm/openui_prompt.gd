@@ -53,7 +53,7 @@ static func generate(library: Library = null, options: Dictionary = {}) -> Strin
 	var syntax := SYNTAX % entry
 	if bindings:
 		syntax += "\n" + BINDINGS
-	var sections := PackedStringArray([preamble, syntax, _components(spec, bindings, tool_calls)])
+	var sections := PackedStringArray([preamble, syntax, _components(library, bindings, tool_calls)])
 
 	var functions := PackedStringArray()
 	if settings.get("builtinFunctions", bindings or tool_calls):
@@ -99,7 +99,8 @@ static func generate(library: Library = null, options: Dictionary = {}) -> Strin
 	return "\n\n".join(sections)
 
 
-static func _components(spec: Dictionary, bindings: bool, tool_calls: bool) -> String:
+static func _components(library: Library, bindings: bool, tool_calls: bool) -> String:
+	var spec := library.document
 	var components: Dictionary = spec.get("components", {}).duplicate()
 	var lines := PackedStringArray(["## Component signatures", "",
 		"Arguments marked with ? are optional. Prefer references for child components."])
@@ -117,6 +118,14 @@ static func _components(spec: Dictionary, bindings: bool, tool_calls: bool) -> S
 			lines.append("### Other")
 		for item: Dictionary in components.values():
 			lines.append(_signature(item))
+	if not library.custom_builders.is_empty():
+		lines.append_array(["", "### Custom components"])
+		for name: String in library.custom_builders:
+			var schema: Dictionary = library.definitions[name]
+			lines.append(_signature({
+				"signature": "%s(%s)" % [name, ", ".join(_fields(schema))],
+				"description": schema.get("description", ""),
+			}))
 	return "\n".join(lines)
 
 

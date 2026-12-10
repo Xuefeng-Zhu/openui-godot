@@ -114,6 +114,39 @@ summary = TextContent("Field kits available: " + stock.available)
 
 Use `Mutation("tool_name", {...})` for writes and `@Run(mutation)` in an action to execute one. If the same action also calls `@Run(query)`, that query refreshes after the write. Return `OpenUIToolProvider.failure(message)` to report a tool failure. `@ToAssistant` and follow-up controls emit `continue_conversation` with the user-facing message, context, and scoped form state. The Signal Ridge [game data](examples/chat/relay_data.gd) and [chat script](examples/chat/chat.gd) show both paths.
 
+## Register custom Controls
+
+Create an `OpenUILibrary` for your game and register components before mounting
+a response. Pass the same library to the view and to `OpenUIPrompt.generate()`.
+
+```gdscript
+func configure_view(view: OpenUIView) -> String:
+	var library := OpenUILibrary.new()
+	library.register_component("InventorySlot", {
+		"type": "object",
+		"description": "Show an item and its current inventory count.",
+		"properties": {
+			"item": {"type": "string"},
+			"quantity": {"type": "integer", "minimum": 0},
+		},
+		"required": ["item", "quantity"],
+	}, build_inventory_slot)
+	view.library = library
+	return OpenUIPrompt.generate(library)
+
+func build_inventory_slot(props: Dictionary) -> Control:
+	var label := Label.new()
+	label.text = "%s × %d" % [props.item, props.quantity]
+	return label
+```
+
+The order of `properties` defines the positional arguments in
+`InventorySlot("Field kit", 6)`. The builder receives evaluated props and
+returns a new, unparented Control. The view keeps that Control while its
+props stay equal and replaces it when they change. Registration returns a
+Godot `Error` and rejects invalid or occupied names.
+[Signal Ridge InventorySlot](examples/chat/inventory_slot.gd)
+
 ## Conformance
 
 Run the suites with `godot --headless --path . --script res://tests/run_conformance.gd`. Each entry below has a corresponding `tests/run_*.gd` runner. The test suites use local fixtures and fake transports.

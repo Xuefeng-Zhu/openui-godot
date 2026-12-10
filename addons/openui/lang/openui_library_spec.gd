@@ -7,6 +7,7 @@ const DEFAULT_PATH := "res://addons/openui/library/openui-library.json"
 const BUILTINS := ["Count", "First", "Last", "Sum", "Avg", "Min", "Max",
 	"Filter", "Sort", "Round", "Abs", "Floor", "Ceil", "Each"]
 const ACTIONS := ["Set", "Reset", "Run", "ToAssistant", "OpenUrl"]
+const IDENTIFIER_PATTERN := "^[A-Za-z_][A-Za-z0-9_]*$"
 
 class Signature:
 	var properties: Dictionary
@@ -36,6 +37,7 @@ var root := ""
 var id := ""
 var version := ""
 var load_error := ""
+var custom_builders: Dictionary = {}
 
 
 func _init(spec: Dictionary = {}) -> void:
@@ -65,7 +67,7 @@ func _init(spec: Dictionary = {}) -> void:
 	var names := unprefixed()
 	for name: String in ["Query", "Mutation", "Action", "true", "false", "null"]:
 		names[name] = true
-	var identifier := RegEx.create_from_string("^[A-Za-z_][A-Za-z0-9_]*$")
+	var identifier := RegEx.create_from_string(IDENTIFIER_PATTERN)
 	var occupied := {}
 	for group: Dictionary in [components, functions, actions]:
 		for name: String in group:
@@ -75,6 +77,32 @@ func _init(spec: Dictionary = {}) -> void:
 			occupied[name] = true
 	if not root.is_empty() and not components.has(root):
 		load_error = "The library root %s is not a component" % root
+
+
+## Register a native Control factory before mounting a response. The object
+## schema's property order defines the component's positional arguments.
+func register_component(name: String, props_schema: Dictionary, builder: Callable) -> Error:
+	var identifier := RegEx.create_from_string(IDENTIFIER_PATTERN)
+	if not builder.is_valid() or identifier.search(name) == null:
+		return ERR_INVALID_PARAMETER
+	if components.has(name) or definitions.has(name) or unprefixed().has(name) \
+			or name in ["Query", "Mutation", "Action", "true", "false", "null"]:
+		return ERR_ALREADY_EXISTS
+	var properties: Variant = props_schema.get("properties", {})
+	var required: Variant = props_schema.get("required", [])
+	if props_schema.get("type", "object") != "object" or not properties is Dictionary or not required is Array:
+		return ERR_INVALID_PARAMETER
+	for key: Variant in properties:
+		if not key is String or identifier.search(key) == null or not properties[key] is Dictionary:
+			return ERR_INVALID_PARAMETER
+	for key: Variant in required:
+		if not properties.has(key):
+			return ERR_INVALID_PARAMETER
+	var schema := props_schema.duplicate(true)
+	components[name] = Signature.new(schema)
+	definitions[name] = schema
+	custom_builders[name] = builder
+	return OK
 
 
 ## Load the bundled component library, or a host-provided LibrarySpec.

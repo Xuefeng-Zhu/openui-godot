@@ -7,6 +7,7 @@ const Runtime = preload("../lang/openui_runtime.gd")
 const Provider = preload("../lang/openui_tool_provider.gd")
 const Library = preload("../lang/openui_library_spec.gd")
 const Model = preload("../lang/openui_model.gd")
+const Schema = preload("../lang/openui_schema.gd")
 const Item = preload("openui_render_item.gd")
 const Palette = preload("../theme/openui_theme.gd")
 const Markdown = preload("openui_markdown.gd")
@@ -190,24 +191,31 @@ func _visit(element: Model.Element, key: String, parent: Control, scope: String,
 	if item.element != null and item.element.type != element.type:
 		item.clear()
 	item.element = element
+	var builders := runtime.parser.library.custom_builders
+	var custom := builders.has(element.type)
 	item.scope = str(element.props.get("name", "")) if element.type == "Form" else scope
 	if element.type == "Button" and not item.scope.is_empty() and element.props.get("variant", "primary") == "primary":
 		if not _submitters.has(item.scope):
 			_submitters[item.scope] = key
 	if element.pending or element.type.is_empty():
 		item.update_placeholder(animate, theme if theme != null else Palette.create(light_theme))
-	if element.type.is_empty():
+	if element.type.is_empty() or (custom and element.pending):
 		item.shell.show()
 		item.placeholder.show()
+		if item.control != null:
+			item.control.hide()
 		if parent is TabContainer:
 			parent.set_tab_title(index, "…")
 		return
 	var reveal := item.control == null or (not item.control.visible and not element.pending)
-	if item.control == null:
-		Controls.create(item, _activate.bind(key), _edit.bind(key), _open_link.bind(key))
-		if item.control is Table:
-			item.control.page_changed.connect(_refresh_table_page)
-	Controls.update(item, runtime, load_remote_images)
+	if custom:
+		reveal = _update_custom(item, builders[element.type]) or reveal
+	else:
+		if item.control == null:
+			Controls.create(item, _activate.bind(key), _edit.bind(key), _open_link.bind(key))
+			if item.control is Table:
+				item.control.page_changed.connect(_refresh_table_page)
+		Controls.update(item, runtime, load_remote_images)
 	item.placeholder.visible = element.pending
 	item.control.visible = not element.pending or item.body != null
 	if animate and reveal and item.control.visible and not _revealing_ancestor(parent):
@@ -216,7 +224,7 @@ func _visit(element: Model.Element, key: String, parent: Control, scope: String,
 		if not _fields.has(item.scope):
 			_fields[item.scope] = []
 		_fields[item.scope].append(item.field)
-	if item.control is Table:
+	if not custom and item.control is Table:
 		_table_children(item, key)
 	elif item.body != null:
 		_children(item, key)
@@ -234,6 +242,23 @@ func _visit(element: Model.Element, key: String, parent: Control, scope: String,
 		item.shell.show()
 	if parent is TabContainer:
 		parent.set_tab_title(index, str(element.props.get("trigger", "…")))
+
+
+func _update_custom(item: Item, builder: Callable) -> bool:
+	var props := item.element.props
+	if item.control != null and Schema.json_equal(item.extra.get("custom_props"), props):
+		return false
+	item.clear()
+	item.extra.custom_props = props.duplicate(true)
+	var node: Variant = builder.call(props.duplicate(true)) if builder.is_valid() else null
+	if node is Control and is_instance_valid(node) and node.get_parent() == null and not node.is_queued_for_deletion():
+		item.mount(node)
+	else:
+		var error_label := Label.new()
+		error_label.text = "Could not render %s" % item.element.type
+		item.mount(error_label)
+		push_warning("%s builder must return a new, unparented Control" % item.element.type)
+	return true
 
 
 static func _revealing_ancestor(parent: Node) -> bool:

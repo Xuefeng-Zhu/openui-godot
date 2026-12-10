@@ -21,6 +21,9 @@ func _run() -> void:
 
 	var inventory: View = _chat._views[0]
 	var table := inventory.control_for("supplies") as Table
+	var slot := inventory.control_for("reservedKits")
+	_check(slot is PanelContainer and slot.get_child(0).text == "Kits reserved  ·  0",
+		"replay mounts the registered InventorySlot")
 	_check(_ready_view(inventory) and table.cell_body(0).get_child(0).text == "Field kit" and table.cell_body(1).get_child(0).text == "6",
 		"inventory Query rendered current game state")
 
@@ -29,6 +32,8 @@ func _run() -> void:
 	_check(table.cell_body(1).get_child(0).text == "5" and _chat._kit_count.text == "5"
 		and _chat._reserve_count.text == "1" and inventory.runtime.frame.errors.is_empty(),
 		"Mutation changed Godot state and refreshed the inventory Query")
+	_check(inventory.control_for("reservedKits").get_child(0).text == "Kits reserved  ·  1",
+		"custom component updates when the Query changes its props")
 
 	(inventory.control_for("briefing") as Button).pressed.emit()
 	await _complete_replay()
@@ -89,8 +94,8 @@ func _run() -> void:
 	_check(_ready_view(partial) and partial.control_for("supplies") is Table
 		and not _chat._retry_button.visible, "Retry completes the original request")
 
-	print("OpenUI offline chat demo: %d/12 passed" % _passed)
-	quit(0 if _passed == 12 else 1)
+	print("OpenUI offline chat demo: %d/14 passed" % _passed)
+	quit(0 if _passed == 14 else 1)
 
 
 func _complete_replay() -> void:
