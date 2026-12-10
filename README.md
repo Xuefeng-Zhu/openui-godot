@@ -1,0 +1,139 @@
+# OpenUI Godot
+
+Stream an LLM response into native Godot Controls. OpenUI Godot turns [OpenUI Lang](https://github.com/thesysdev/openui/blob/main/spec/language.md) into in-game menus, forms, charts, and tools as the model writes them. A generated button can invoke a GDScript Callable, update the game, or continue the conversation.
+
+![Signal Ridge chat showing a generated inventory table and field kit reservation controls](docs/screenshots/chat-dark.png)
+
+[Mission briefing in light theme](docs/screenshots/chat-light.png) · [Gallery in dark theme](docs/screenshots/gallery-dark.png) · [Gallery in light theme](docs/screenshots/gallery-light.png)
+
+## Install
+
+Copy `addons/openui/` into a Godot 4.3+ project. When the addon is listed in the Asset Library, search for **OpenUI Godot** and install its `addons/openui` directory. Godot registers `OpenUIView` as a custom node. The addon is pure GDScript and requires no autoloads.
+
+To run the demos from this repository, import `project.godot` and press F5. Signal Ridge opens in offline replay mode without a key. Reserve a field kit to change the game inventory, open the mission briefing to submit a field note, or click a suggested follow-up. **Gallery** opens the Ridgeline Observatory dashboard.
+
+## Quickstart
+
+Attach this script to a root Control. Use `set_response(source)` to mount a complete response in one call.
+
+```gdscript
+extends Control
+
+func _ready() -> void:
+	var view := OpenUIView.new()
+	add_child(view)
+	view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	view.action.connect(func(event: Dictionary) -> void: print(event))
+	view.push('root = Stack([greeting])\n')
+	view.push('greeting = TextContent("Hello from Godot!")\n')
+	view.end()
+```
+
+Use `light_theme` to switch palettes, `control_for(statement_id)` to find a native Control, and `reset()` to clear the response and its state. Set a custom `library` before the first response when using a host-specific LibrarySpec.
+
+## Stream from an LLM
+
+Set `OPENUI_BASE_URL`, `OPENUI_MODEL`, and, for authenticated endpoints, `OPENUI_API_KEY` in the host environment. Launch the chat scene with `-- --live` to use those settings.
+
+```sh
+godot --path . res://examples/chat/chat.tscn -- --live
+```
+
+In your own scene, call this from a node that is already in the tree and pass it a mounted `OpenUIView`.
+
+```gdscript
+func ask(view: OpenUIView, request: String) -> Error:
+	var client := OpenUIClient.new()
+	add_child(client)
+	client.configure_from_environment()
+	client.completed.connect(func(_program: String) -> void: client.queue_free())
+	client.failed.connect(func(message: String, _status: int) -> void:
+		push_warning(message)
+		client.queue_free()
+	)
+	client.cancelled.connect(client.queue_free)
+	var system := OpenUIPrompt.generate(view.library, {"tools": view.tools.descriptions()})
+	var messages: Array[Dictionary] = [
+		{"role": "system", "content": system},
+		{"role": "user", "content": request},
+	]
+	var result := client.start(messages, view)
+	if result != OK:
+		client.queue_free()
+	return result
+```
+
+`OpenUIClient` adds `/chat/completions` to the base URL and uses HTTPS certificate verification for TLS endpoints. You can set `base_url`, `api_key`, `model`, and `extra_headers` directly. Keep production credentials in the host or behind a server you control. For multi-turn chat, keep user messages and the program returned by `completed`, and pass the history on the next request. Use `cancel()` to stop a request.
+
+| Preset | Base URL |
+| --- | --- |
+| `OpenUIClient.NEBIUS` | `https://api.tokenfactory.nebius.com/v1` |
+| `OpenUIClient.OPENUI_GATEWAY` | `https://api.thesys.dev/v1` |
+| `OpenUIClient.OPENAI` | `https://api.openai.com/v1` |
+| `OpenUIClient.OLLAMA` | `http://localhost:11434/v1` |
+
+## Connect GDScript tools
+
+Register a Callable that takes one Dictionary. An optional descriptor advertises its purpose and JSON Schema in the generated system prompt.
+
+```gdscript
+func register_tools(view: OpenUIView) -> void:
+	view.tools.register("relay_inventory", read_inventory, {
+		"description": "Read the number of field kits available at the relay.",
+		"outputSchema": {"type": "object", "properties": {"available": {"type": "integer"}}},
+	})
+
+func read_inventory(_args: Dictionary) -> Dictionary:
+	return {"available": 6}
+```
+
+A generated response can display the result with a Query.
+
+```text
+root = Stack([summary])
+stock = Query("relay_inventory", {}, {available: 0})
+summary = TextContent("Field kits available: " + stock.available)
+```
+
+Use `Mutation("tool_name", {...})` for writes and `@Run(mutation)` in an action to execute one. If the same action also calls `@Run(query)`, that query refreshes after the write. Return `OpenUIToolProvider.failure(message)` to report a tool failure. `@ToAssistant` and follow-up controls emit `continue_conversation` with the user-facing message, context, and scoped form state. The Signal Ridge [game data](examples/chat/relay_data.gd) and [chat script](examples/chat/chat.gd) show both paths.
+
+## Conformance
+
+Run the suites with `godot --headless --path . --script res://tests/run_conformance.gd`. Each entry below has a corresponding `tests/run_*.gd` runner. The test suites use local fixtures and fake transports.
+
+| Suite | Godot 4.3 |
+| --- | ---: |
+| OpenUI Lang 1.0 level 1 | 59/59 |
+| Level 2 runtime interactions | 12/12 |
+| Language regression tests | 15/15 |
+| Level 2 native Control interactions | 12/12 |
+| Native field submission and selection | Passed |
+| Retained nodes, placeholders, and Markdown links | 5/5 |
+| Streamed bundled examples | 6/6 |
+| Standalone native component signatures | 84/84 |
+| SSE client with fake transport | 8/8 |
+| LibrarySpec prompt generation | 6/6 |
+| Offline chat interactions | 6/6 |
+
+## Component coverage
+
+| Family | Native rendering | Current gaps |
+| --- | --- | --- |
+| Layout and navigation | Stacks, cards, tabs, accordion, steps, carousel, and modal | Modal is an inline panel. Some alignment and spacing variants are approximate. |
+| Text and actions | Markdown, code, headings, callouts, tags, icons, metrics, buttons, and follow-ups | Markdown covers common formatting, lists, and links. Icons use a small glyph map. |
+| Forms | Inputs, date fields, select, sliders, checks, switches, and option cards | Dates use ISO text fields. Option cards use text choices. |
+| Tables and lists | Tree tables and key/value rows, native editable cells | Embedded component cells and pagination are pending. |
+| Images and cards | HTTP(S) PNG, JPEG, and WebP, image grids, and bundled card variants | Image gallery modal previews and some whole-card actions are pending. |
+| Charts | Bar, horizontal and stacked bar, line, area, pie, radial, radar, and scatter | Natural interpolation uses straight segments. Scatter uses x and y. |
+
+## Architecture and exports
+
+- [Language core](addons/openui/lang/) incrementally parses and evaluates programs against the LibrarySpec. The shared runtime owns bindings, form data, validation, actions, and tool lifecycles.
+- [Renderer](addons/openui/render/) retains native Control nodes across frames by statement ID and position. Placeholders fill in as their definitions arrive.
+- [LLM integration](addons/openui/llm/) generates the system prompt, decodes SSE content deltas, and finalizes a view after a complete response.
+
+If you export a game using the bundled library, add `addons/openui/library/openui-library.json` to Godot's non-resource export filter. When exporting this demo project, also include `examples/chat/replays.json` and `examples/gallery/gallery_response.oui`. [Godot export filters](https://docs.godotengine.org/en/4.3/tutorials/export/exporting_projects.html#resource-options)
+
+## License and credits
+
+OpenUI Godot is MIT-licensed. The bundled LibrarySpec and conformance fixtures come from Thesys's [OpenUI](https://github.com/thesysdev/openui) project under the MIT license. The prompt generator follows the OpenUI Lang specification and draws on the upstream TypeScript generator and the sibling OpenUI Jupyter port. [Addon license](LICENSE) · [Upstream library notice](addons/openui/library/LICENSE) · [Fixture notice](tests/fixtures/LICENSE)
