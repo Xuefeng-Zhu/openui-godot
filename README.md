@@ -224,6 +224,19 @@ such as `tools`, `bindings`, `editMode`, and `inlineMode`. Explicit options
 override the library's `promptOptions` by key. The headless prompt suite compares
 UTF-8 bytes with outputs generated using Node from the pinned TypeScript source.
 
+## Preview Lang from the Godot editor
+
+With the plugin enabled, choose **Project > Tools > OpenUI Lang Preview**.
+You can also open [the preview scene](addons/openui/editor/openui_preview.tscn)
+and run it with **F6**. Paste a Lang program, set the number of characters per
+chunk, and use **Step** to replay it. **Finalize** ends the stream after the
+last chunk. **Finish** sends the rest of the source and finalizes in one click.
+**Reset** clears the replay and keeps your source.
+
+The scene uses the bundled library and the regular `OpenUIView`. The statement
+list updates as source arrives. Select a diagnostic to see the full structured
+payload. The preview runs without remote images or registered host tools.
+
 ## Customize the theme
 
 Open `addons/openui/themes/openui_dark.tres` or `openui_light.tres` in Godot's
@@ -244,7 +257,7 @@ override a single entry, such as the `OpenUIChart` color `series_0` or the
 
 Import the project once with `godot --headless --path . --editor --import`,
 then run a suite with `godot --headless --path . --script res://tests/run_conformance.gd`.
-The workflow runs all ten `tests/run_*.gd` scripts. They use local fixtures
+The workflow runs all eleven `tests/run_*.gd` scripts. They use local fixtures
 and fake transports. [Godot tests workflow](.github/workflows/test.yml)
 
 | Suite | Godot 4.3 |
@@ -256,11 +269,13 @@ and fake transports. [Godot tests workflow](.github/workflows/test.yml)
 | Level 2 native Control interactions | 12/12 |
 | Native field submission and selection | Passed |
 | Native query loading, errors, and retry | Passed |
+| View state and stored-message round trip | Passed |
 | Retained nodes, pending placeholders, streaming animation, and Markdown links | 14/14 |
 | Streamed bundled examples | 6/6 |
 | Standalone native component signatures | 84/84 |
 | SSE client with fake transport | 15/15 |
-| LibrarySpec prompt generation | 6/6 |
+| LibrarySpec prompt generation and upstream byte parity | 6/6 |
+| Editor preview replay and structured diagnostics | 8/8 |
 | Offline chat interactions, edits, scroll following, and retry | 18/18 |
 | Native modal overlay | 8/8 |
 | Native table | 6/6 |
