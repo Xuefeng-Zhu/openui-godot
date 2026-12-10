@@ -1,45 +1,53 @@
 extends SceneTree
-## Checks prompt flags, component ordering and advertisements for registered tools.
+## Compares UTF-8 bytes with the pinned lang-core generator's local prompts.
 
 const Prompt = preload("../addons/openui/llm/openui_prompt.gd")
 const Provider = preload("../addons/openui/lang/openui_tool_provider.gd")
 const Library = preload("../addons/openui/lang/openui_library_spec.gd")
+const FIXTURES := "res://tests/fixtures/prompts/"
 var _passed := 0
 
 
 func _initialize() -> void:
-	var library: Library = Library.load_file()
-	var plain := Prompt.generate(library)
-	var missing := PackedStringArray()
-	for component: Dictionary in library.document.components.values():
-		if component.signature not in plain:
-			missing.append(component.signature)
-	_check(missing.is_empty() and "root = Stack(...)" in plain and plain.find("### Content") > plain.find("### Layout"),
-		"all 84 component signatures and group order")
-	_check(plain == Prompt.generate(library), "stable for the same inputs")
-	_check("Query(" not in plain and "@Run(" not in plain and "@Set(" not in plain
-		and "@ToAssistant(" in plain, "plain prompt gates tools and state actions")
-
+	var cases: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(FIXTURES + "options.json"))
+	for fixture: String in cases:
+		var library: Library = Library.load_file()
+		if fixture == "tools":
+			_check(library.register_component("InventorySlot", {
+				"type": "object",
+				"description": "An inventory card.\nCan open a link or continue the conversation.",
+				"properties": {
+					"item": {"type": "string"},
+					"children": {"type": "array", "items": {"$ref": "#/$defs/TextContent"}},
+					"share": {"anyOf": [{"$ref": "#/$defs/OpenUrl"}, {"$ref": "#/$defs/ToAssistant"}]},
+				},
+				"required": ["item"],
+			}, func(_props: Dictionary) -> Control: return Label.new()) == OK, "register inventory card")
+		var prompt := Prompt.generate(library, cases[fixture])
+		var expected := FileAccess.get_file_as_bytes(FIXTURES + fixture + ".txt")
+		_check_bytes(prompt, expected, fixture)
 	var provider := Provider.new()
-	provider.register("list_inventory", func(_args: Dictionary) -> Array: return [], {
-		"description": "Read the current inventory from Godot.",
-		"inputSchema": {"type": "object", "properties": {"slots": {"type": "integer"}}},
-		"outputSchema": {"type": "object", "properties": {"items": {"type": "array", "items": {"type": "string"}}}},
-	})
 	provider.register("reserve_item", func(_args: Dictionary) -> bool: return true)
-	var tools := Prompt.generate(library, {"tools": provider.descriptions(), "examples": [],
-		"additionalRules": ["Use short labels."], "inlineMode": true, "editMode": true})
-	_check("list_inventory(slots?: number) → {items?: string[]}" in tools
-		and "Read the current inventory from Godot." in tools and 'list_inventory: `{"items":[]}`' in tools
-		and "- reserve_item" in tools, "tool names, schemas, descriptions, and output defaults")
-	_check("@Each(" in tools and "@Run(" in tools and "@Reset(" in tools and "## Inline mode" in tools
-		and "## Edit mode" in tools and "Use short labels." in tools and "## Examples" not in tools,
-		"explicit flags and examples")
+	provider.register("list_inventory", func(_args: Dictionary) -> Array: return [])
 	provider.unregister("list_inventory")
 	_check(provider.descriptions() == ["reserve_item"], "tool advertisement follows registration")
 
 	print("OpenUI system prompt: %d/6 passed" % _passed)
 	quit(0 if _passed == 6 else 1)
+
+
+func _check_bytes(prompt: String, expected: PackedByteArray, label: String) -> void:
+	var actual := prompt.to_utf8_buffer()
+	if actual == expected and not expected.is_empty():
+		_passed += 1
+		return
+	var index := 0
+	while index < mini(actual.size(), expected.size()) and actual[index] == expected[index]:
+		index += 1
+	push_error("%s prompt differs at byte %d. Expected %s, received %s" % [
+		label, index, expected.slice(index, index + 120).get_string_from_utf8(),
+		actual.slice(index, index + 120).get_string_from_utf8(),
+	])
 
 
 func _check(condition: bool, label: String) -> void:

@@ -172,6 +172,14 @@ component in the frame and through `errors_changed` for completed responses.
 Registration returns a Godot `Error` and rejects invalid or occupied names.
 [Signal Ridge InventorySlot](examples/chat/inventory_slot.gd)
 
+## Generate a system prompt
+
+`OpenUIPrompt.generate(library, options)` follows the local lang-core generator
+at `1d575349`. It includes registered components and accepts upstream options
+such as `tools`, `bindings`, `editMode`, and `inlineMode`. Explicit options
+override the library's `promptOptions` by key. The headless prompt suite compares
+UTF-8 bytes with outputs generated using Node from the pinned TypeScript source.
+
 ## Customize the theme
 
 Open `addons/openui/themes/openui_dark.tres` or `openui_light.tres` in Godot's
