@@ -165,7 +165,10 @@ override a single entry, such as the `OpenUIChart` color `series_0` or the
 
 ## Conformance
 
-Run the suites with `godot --headless --path . --script res://tests/run_conformance.gd`. Each entry below has a corresponding `tests/run_*.gd` runner. The test suites use local fixtures and fake transports.
+Import the project once with `godot --headless --path . --editor --import`,
+then run a suite with `godot --headless --path . --script res://tests/run_conformance.gd`.
+The workflow runs all ten `tests/run_*.gd` scripts. They use local fixtures
+and fake transports. [Godot tests workflow](.github/workflows/test.yml)
 
 | Suite | Godot 4.3 |
 | --- | ---: |
@@ -179,7 +182,12 @@ Run the suites with `godot --headless --path . --script res://tests/run_conforma
 | Standalone native component signatures | 84/84 |
 | SSE client with fake transport | 9/9 |
 | LibrarySpec prompt generation | 6/6 |
-| Offline chat interactions, scroll following, and retry | 12/12 |
+| Offline chat interactions, scroll following, and retry | 14/14 |
+| Native modal overlay | 8/8 |
+| Native table | 6/6 |
+| Native date picker | 7/7 |
+| Custom component registration | 9/9 |
+| Bundled themes and custom overrides | 5/5 |
 
 ### Streaming benchmark
 
@@ -203,12 +211,13 @@ The benchmark excludes frame waits, layout, and GPU drawing.
 
 | Family | Native rendering | Current gaps |
 | --- | --- | --- |
-| Layout and navigation | Stacks, cards, tabs, accordion, steps, carousel, and modal | Modal is an inline panel. Some alignment and spacing variants are approximate. |
-| Text and actions | Markdown, code, headings, callouts, tags, icons, metrics, buttons, and follow-ups | Markdown covers common formatting, lists, and links. Icons use a small glyph map. |
-| Forms | Inputs, date fields, select, sliders, checks, switches, and option cards | Dates use ISO text fields. Option cards use text choices. |
-| Tables and lists | Tree tables and key/value rows, native editable cells | Embedded component cells and pagination are pending. |
+| Layout and navigation | Stacks, cards, tabs, accordion, steps, horizontal carousels, and modal overlays with Escape dismissal and trapped focus | Some alignment and justification values use the default Godot layout. |
+| Text and actions | Markdown, code, headings, callouts, tags, icons, metrics, buttons, and follow-ups | Markdown covers headings, emphasis, lists, code, and links. Icons use a small glyph map. |
+| Forms | Native inputs and selections, scoped validation, and keyboard-operated calendars for single dates and ranges | Option cards render as text choices. |
+| Tables and lists | Tabular grids with ten rows per page and embedded Controls, editable grid cells, and key/value rows | Read-only table columns share a grid and use basic text and number alignment. |
 | Images and cards | HTTP(S) PNG, JPEG, and WebP, image grids, and bundled card variants | Image gallery modal previews and some whole-card actions are pending. |
-| Charts | Bar, horizontal and stacked bar, line, area, pie, radial, radar, and scatter | Natural interpolation uses straight segments. Scatter uses x and y. |
+| Charts | Bar, horizontal and stacked bar, line, area, pie, radial, radar, and scatter | Natural interpolation uses straight segments. Scatter uses x and y only. |
+| Custom components | Registered factories build native Controls from evaluated LibrarySpec props. The generated prompt includes their signatures. | A prop change recreates the Control. Keep persistent state in the host. |
 
 ## Architecture and exports
 
