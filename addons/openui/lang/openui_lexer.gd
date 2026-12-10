@@ -6,6 +6,7 @@ const VALUE_TOKENS := ["name", "state", "literal", "number", "string", ")", "]"]
 const PUNCTUATION := "=><+-*/%!?:.,()[]{}&|"
 const DOUBLE_OPERATORS := ["==", "!=", ">=", "<=", "&&", "||"]
 const ESCAPES := {"n": "\n", "t": "\t", "\\": "\\", "'": "'"}
+const UNICODE_REPLACEMENT := 0xfffd
 const JSON_ESCAPES := {"n": "\n", "t": "\t", "\\": "\\", '"': '"', "/": "/",
 	"r": "\r", "b": "\b", "f": "\f"}
 
@@ -142,7 +143,7 @@ func _string(source: String, start: int) -> Dictionary:
 						code = 0x10000 + ((code - 0xd800) << 10) + low - 0xdc00
 						index += 6
 				if code == 0 or (code >= 0xd800 and code <= 0xdfff):
-					code = 0xfffd
+					code = UNICODE_REPLACEMENT
 				pieces.append(String.chr(code))
 			else:
 				pieces.append(character)

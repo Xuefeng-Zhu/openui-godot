@@ -104,16 +104,16 @@ class Writer:
 					props.append(key_text(entry.key) + ": " + expression(entry.value, locals))
 				return "{" + ", ".join(props) + "}"
 			"unary":
-				return "(" + ast.operator + expression(ast.value, locals) + ")"
+				return ast.operator + "(" + expression(ast.value, locals) + ")"
 			"binary":
 				return "(%s %s %s)" % [expression(ast.left, locals), ast.operator, expression(ast.right, locals)]
 			"ternary":
 				return "(%s ? %s : %s)" % [expression(ast.test, locals), expression(ast.yes, locals),
 					expression(ast.no, locals)]
 			"member":
-				return expression(ast.value, locals) + "." + key_text(ast.key.value)
+				return "(" + expression(ast.value, locals) + ")." + key_text(ast.key.value)
 			"index":
-				return expression(ast.value, locals) + "[" + expression(ast.key, locals) + "]"
+				return "(" + expression(ast.value, locals) + ")[" + expression(ast.key, locals) + "]"
 		return "null"
 
 

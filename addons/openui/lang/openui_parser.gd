@@ -254,6 +254,12 @@ func evaluate(program: Model.Result, state: Dictionary, tool_data: Dictionary = 
 				"Entry does not evaluate to a component", result.entry))
 	result.errors.append_array(evaluator.errors)
 	result.errors.append_array(tool_errors)
+	var spec := library
+	var statements := result.statements
+	var state_snapshot := result.state
+	var implementations := functions
+	var final := result.final
 	result._resolve_deferred = func(value: Model.Deferred) -> Variant:
-		return evaluator.deferred(value)
+		var resolver := Evaluator.new(spec, statements, state_snapshot, implementations, tool_data, final)
+		return resolver.deferred(value)
 	return result

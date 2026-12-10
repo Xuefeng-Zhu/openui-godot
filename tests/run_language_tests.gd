@@ -1,0 +1,258 @@
+extends SceneTree
+
+const Suite = preload("fixture_suite.gd")
+const Library = preload("../addons/openui/lang/openui_library_spec.gd")
+const Model = preload("../addons/openui/lang/openui_model.gd")
+const Parser = preload("../addons/openui/lang/openui_parser.gd")
+const Runtime = preload("../addons/openui/lang/openui_runtime.gd")
+const Tools = preload("../addons/openui/lang/openui_tool_provider.gd")
+
+signal release_query
+signal release_mutation
+
+var _library: Library
+var _failures: Array[String] = []
+
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+
+func _run() -> void:
+	_library = Library.load_file(Suite.FIXTURES.path_join("library.json"))
+	var tests := [
+		_partial_string, _partial_call, _forward_reference, _pending_duplicate, _split_boundaries,
+		_persistent_defaults, _default_library, _tool_dependencies, _stale_query, _query_cycle,
+		_mutation_in_flight, _action_capture, _form_validation, _error_signals, _nesting_limit,
+	]
+	var passed := 0
+	for test: Callable in tests:
+		_failures.clear()
+		await test.call()
+		if _failures.is_empty():
+			passed += 1
+		else:
+			printerr("FAIL %s\n  %s" % [test.get_method(), "\n  ".join(_failures)])
+	quit(Suite.report("OpenUI language tests", passed, tests.size(), 15))
+
+
+func _expect(actual: Variant, expected: Variant, label: String) -> void:
+	Suite.compare(expected, actual, label, _failures)
+
+
+func _partial_string() -> void:
+	var parser := Parser.new(_library)
+	var partial := parser.push('root = Text("hello\\')
+	_expect(partial.incomplete, true, "mid-escape metadata")
+	_expect(partial.root.props.text, "hello\\", "implicitly closed string")
+	var completed := parser.push('nworld")')
+	_expect(completed.incomplete, false, "closed string and call")
+	_expect(completed.root.props.text, "hello\nworld", "completed escape")
+	_expect(parser.end().summary(), parser.parse('root = Text("hello\\nworld")').summary(),
+		"batch equivalence")
+
+
+func _partial_call() -> void:
+	var parser := Parser.new(_library)
+	var partial := parser.push('root = Stack([Text("ready")')
+	_expect(partial.incomplete, true, "open brackets")
+	_expect(partial.root.props.children.size(), 1, "closed child in a pending array")
+	var later := parser.push(', Text("next")])')
+	_expect(later.incomplete, false, "closed brackets")
+	_expect(later.root.props.children[1].props.text, "next", "second child")
+	parser.end()
+	_expect(parser.push('root = Text("another response")').root.props.text, "another response",
+		"push after end")
+
+
+func _forward_reference() -> void:
+	var parser := Parser.new(_library)
+	var first := parser.push('root = Stack([title, null])\n')
+	_expect(first.unresolved, ["title"], "pending reference")
+	_expect(first.root.props.children, [null], "only explicit null is retained")
+	var second := parser.push('title = Text("Here")\n')
+	_expect(second.unresolved, [], "resolved reference")
+	_expect(second.root.props.children[0].statement_id, "title", "stable component id")
+	_expect(second.root.props.children[0].props.text, "Here", "rendered reference")
+	var third := parser.push('footer = Text("unused")')
+	_expect(is_same(second.statements.root, third.statements.root), true,
+		"completed statement reused without recompilation")
+
+
+func _pending_duplicate() -> void:
+	var parser := Parser.new(_library)
+	var live := parser.push('root = Stack([title])\ntitle = Text("first")\ntitle = Text("last')
+	_expect(live.root.props.children[0].props.text, "first", "completed definition wins while pending")
+	_expect(parser.end().root.props.children[0].props.text, "last", "the final definition wins")
+
+
+func _split_boundaries() -> void:
+	var source := 'root = true\r\n  // comment\r\n  ? Text(data.label)\r\n  : {label: "else"}\r\ndata = {label: "yes"}'
+	var expected := Parser.new(_library).parse(source)
+	_expect(expected.root.props.text, "yes", "object branch ends before following statement")
+	for position: int in range(source.length() + 1):
+		var parser := Parser.new(_library)
+		parser.push(source.left(position))
+		parser.push(source.substr(position))
+		var result := parser.end()
+		_expect(result.summary(), expected.summary(), "stream split at %d" % position)
+		_expect(result.statements, expected.statements, "statements at split %d" % position)
+
+
+func _persistent_defaults() -> void:
+	var runtime := Runtime.new(_library)
+	runtime.push('root = Text($text)\n$text = "first')
+	_expect(runtime.frame.state.get("$text"), "first", "provisional state default")
+	runtime.push(' part"\n')
+	_expect(runtime.frame.state.get("$text"), "first part", "continued default")
+	runtime.push('$text = "last"')
+	_expect(runtime.end().state.get("$text"), "last", "final redefinition sets untouched state")
+	runtime.set_state("$text", "typed")
+	runtime.apply_patch('$text = null\nroot = Text($text)')
+	_expect(runtime.frame.root.props.text, "typed", "deleting a default preserves user state")
+	runtime.stop()
+
+
+func _default_library() -> void:
+	var parser := Parser.new()
+	_expect(parser.library.load_error, "", "default library loads")
+	_expect(parser.library.components.size(), 84, "bundled component count")
+	var result := parser.parse('root = Card([TextContent("Hello")])')
+	_expect(result.summary().root, {"type": "Card", "props": {"children": [
+		{"type": "TextContent", "props": {"text": "Hello"}},
+	]}}, "default component signatures")
+
+
+func _tool_dependencies() -> void:
+	var calls: Array = []
+	var tools := Tools.new({
+		"List": func(args: Dictionary) -> Variant:
+			calls.append(["List", args])
+			return [args.term],
+		"Detail": func(args: Dictionary) -> Variant:
+			calls.append(["Detail", args])
+			return args.id,
+	})
+	var runtime := Runtime.new(_library, tools)
+	runtime.push('$term = "A"\nroot = Text(detail)\nfilters = {term: $term}\n'
+		+ 'detail = Query("Detail", {id: @First(items)}, "waiting")\nitems = Query("List", filters, [])')
+	_expect(runtime.frame.root.props.text, "waiting", "query default while streaming")
+	_expect(calls, [], "queries wait while streaming")
+	runtime.end()
+	_expect(runtime.frame.root.props.text, "A", "dependent query after its predecessor")
+	runtime.set_state("$term", "B")
+	_expect(runtime.frame.root.props.text, "B", "dependent query invalidated through an alias")
+	_expect(calls, [["List", {"term": "A"}], ["Detail", {"id": "A"}],
+		["List", {"term": "B"}], ["Detail", {"id": "B"}]], "query order and arguments")
+	runtime.stop()
+
+
+func _stale_query() -> void:
+	var tools := Tools.new()
+	tools.register("Search", func(args: Dictionary) -> Variant:
+		if args.term == "old":
+			await release_query
+		return args.term)
+	var runtime := Runtime.new(_library, tools)
+	runtime.load_source('$term = "old"\nroot = Text(result)\nresult = Query("Search", {term: $term}, "initial")')
+	runtime.start()
+	_expect(runtime.query_status("result").get("__openui_loading"), true, "query loading")
+	runtime.set_state("$term", "new")
+	_expect(runtime.frame.root.props.text, "new", "new request can finish first")
+	release_query.emit()
+	await process_frame
+	_expect(runtime.frame.root.props.text, "new", "stale completion ignored")
+	runtime.stop()
+
+
+func _query_cycle() -> void:
+	var calls: Array = []
+	var runtime := Runtime.new(_library, Tools.new({"Search": func(args: Dictionary) -> Array:
+		calls.append(args)
+		return []}))
+	runtime.load_source('root = Text(a)\na = Query("Search", {x: b}, "default")\n'
+		+ 'b = Query("Search", {x: a}, [])\nc = Query("Search", {x: b}, [])')
+	runtime.start()
+	_expect(runtime.frame.root.props.text, "default", "cycle retains default")
+	_expect(runtime.frame.errors.map(func(error: Dictionary) -> String: return error.code),
+		["query-cycle"], "one diagnostic for the cycle")
+	_expect(calls, [], "cycle and its dependents wait")
+	runtime.stop()
+
+
+func _mutation_in_flight() -> void:
+	var calls: Array = []
+	var events: Array = []
+	var tools := Tools.new()
+	tools.register("Save", func(args: Dictionary) -> Variant:
+		calls.append(args)
+		await release_mutation
+		return Tools.failure("Offline"))
+	var runtime := Runtime.new(_library, tools)
+	runtime.action_emitted.connect(func(event: Dictionary) -> void: events.append(event))
+	runtime.load_source('root = Stack([Button("Save", go), Text(task.status)])\n'
+		+ 'go = Action([@Run(task), @ToAssistant("Saved")])\ntask = Mutation("Save", {})')
+	runtime.start()
+	var action: Model.Action = runtime.frame.root.props.children[0].props.action
+	_dispatch_without_wait(runtime, action)
+	_expect(runtime.frame.root.props.children[1].props.text, "loading", "mutation loading result")
+	_expect(await runtime.dispatch(action), false, "duplicate mutation rejected")
+	release_mutation.emit()
+	await runtime.wait_idle()
+	_expect(runtime.frame.root.props.children[1].props.text, "error", "mutation error result")
+	_expect(runtime.frame.errors[0].code, "tool-error", "mutation diagnostic")
+	_expect(calls.size(), 1, "host invoked once")
+	_expect(events, [], "failed mutation stops action plan")
+	runtime.stop()
+
+
+func _dispatch_without_wait(runtime: Runtime, action: Model.Action) -> void:
+	await runtime.dispatch(action)
+
+
+func _action_capture() -> void:
+	var runtime := Runtime.new(_library)
+	runtime.load_source('$prefix = "a"\nroot = Stack(@Each(["x", "y"], "item", '
+		+ 'Button(item, @Set($picked, $prefix + item))))')
+	runtime.set_state("$prefix", "b")
+	await runtime.dispatch(runtime.frame.root.props.children[1].props.action)
+	_expect(runtime.frame.state.get("$picked"), "by", "iteration binding and live state at dispatch")
+
+
+func _form_validation() -> void:
+	var runtime := Runtime.new(_library)
+	var events: Array = []
+	runtime.action_emitted.connect(func(event: Dictionary) -> void: events.append(event))
+	runtime.load_source('root = Button("Save", @ToAssistant("Saved"))')
+	var field := Model.Field.new("email", "input", "", {"required": true, "email": true})
+	var action: Variant = runtime.frame.root.props.action
+	_expect(await runtime.dispatch(action, "settings", [field]), false, "invalid form blocks action")
+	_expect(runtime.field_errors("settings").has("email"), true, "field message retained")
+	runtime.write_field(field, "a@b.co", "settings")
+	_expect(await runtime.dispatch(action, "settings", [field]), true, "valid form submits")
+	_expect(events.size(), 1, "one host event")
+
+
+func _error_signals() -> void:
+	var runtime := Runtime.new(_library)
+	var changes: Array = []
+	runtime.errors_changed.connect(func(errors: Array) -> void: changes.append(errors))
+	runtime.load_source('root = $show ? Stack([]) : null')
+	_expect(runtime.frame.errors[0].source, "runtime", "computed root error")
+	runtime.set_state("$show", false)
+	_expect(changes.size(), 1, "unchanged errors suppressed")
+	runtime.set_state("$show", true)
+	_expect(changes.back(), [], "root recovery emits empty errors")
+	runtime.report_render_error("Draw failed")
+	_expect(changes.back()[0].code, "render-error", "renderer failure reaches host")
+	runtime.push('root = Stack([])')
+	_expect(changes.back(), [], "new stream clears errors")
+	runtime.end()
+	_expect(changes.size(), 4, "no duplicate empty errors")
+
+
+func _nesting_limit() -> void:
+	var parser := Parser.new(_library)
+	var parsed := parser.parse("root = " + "(".repeat(120) + "Text(\"yes\")" + ")".repeat(120))
+	_expect(parsed.errors[0].code, "parse-exception", "nesting limit reports structured error")
+	_expect(parsed.root, null, "nesting failure drops the frame")

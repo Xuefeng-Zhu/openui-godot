@@ -11,6 +11,7 @@ var _tag := RegEx.create_from_string("^[A-Za-z0-9_+-]+(?=[ \\t\\r\\n]|$)")
 func prepare(source: String, final: bool = true) -> String:
 	var blocks: Array[String] = []
 	var outside := PackedStringArray()
+	var block := PackedStringArray()
 	var in_block := false
 	var skip := false
 	var quote := ""
@@ -21,6 +22,9 @@ func prepare(source: String, final: bool = true) -> String:
 		if quote.is_empty() and trimmed.begins_with("```") and trimmed.find("```", 3) < 0:
 			in_block = not in_block
 			if not in_block:
+				if not skip:
+					blocks.append("".join(block))
+				block.clear()
 				continue
 			var rest := trimmed.substr(3).lstrip(" \t")
 			var tag_match := _tag.search(rest)
@@ -28,18 +32,21 @@ func prepare(source: String, final: bool = true) -> String:
 			if tag_match != null and _header.search(rest) == null:
 				rest = rest.substr(tag_match.get_end()).lstrip(" \t")
 			if not skip:
-				blocks.append(rest if not rest.strip_edges().is_empty() else "")
+				if not rest.strip_edges().is_empty():
+					block.append(rest)
 				quote = _fence_quote(rest, "", true)
 		elif not in_block:
 			outside.append(line)
 			quote = _fence_quote(line, quote, _header.search(line) != null)
 		elif not skip:
-			blocks[-1] += line
+			block.append(line)
 			quote = _fence_quote(line, quote, true)
+	if in_block and not skip:
+		blocks.append("".join(block))
 	var raw := "".join(outside)
 	var fenced := "\n".join(blocks)
-	for block: String in blocks:
-		for line: String in block.split("\n"):
+	for contents: String in blocks:
+		for line: String in contents.split("\n"):
 			var trimmed := line.strip_edges()
 			if trimmed.is_empty() or trimmed.begins_with("#") or trimmed.begins_with("//"):
 				continue

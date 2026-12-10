@@ -137,4 +137,3 @@ class Result:
 
 static func omitted(value: Variant) -> bool:
 	return value is StringName and value == OMIT
-
