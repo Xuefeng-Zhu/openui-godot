@@ -1,6 +1,7 @@
 extends RefCounted
 ## Connects Godot input signals to the runtime's scoped field store.
 
+const Calendar = preload("openui_calendar.gd")
 const Item = preload("openui_render_item.gd")
 const Model = preload("../lang/openui_model.gd")
 const Runtime = preload("../lang/openui_runtime.gd")
@@ -36,11 +37,9 @@ static func create(item: Item, activate: Callable, edit: Callable) -> void:
 		"DatePicker":
 			var dates := HBoxContainer.new()
 			for key: String in ["from", "to"]:
-				var input := LineEdit.new()
-				input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-				input.placeholder_text = "YYYY-MM-DD"
-				dates.add_child(input)
-				input.text_changed.connect(_date_changed.bind(dates, edit))
+				var calendar := Calendar.new()
+				dates.add_child(calendar)
+				calendar.date_changed.connect(_date_changed.bind(dates, key, edit))
 			item.mount(dates)
 		"Chips":
 			item.mount(HFlowContainer.new())
@@ -87,11 +86,12 @@ static func update(item: Item, runtime: Runtime) -> void:
 			area.placeholder_text = str(props.get("placeholder", ""))
 			area.custom_minimum_size.y = clampf(float(props.get("rows", 3)), 2, 12) * 23 + 14
 		"DatePicker":
-			var first := item.control.get_child(0) as LineEdit
-			var last := item.control.get_child(1) as LineEdit
+			var first := item.control.get_child(0) as Calendar
+			var last := item.control.get_child(1) as Calendar
 			last.visible = props.get("mode") == "range"
-			_line_text(first, Values.string(value.get("from") if value is Dictionary else value))
-			_line_text(last, Values.string(value.get("to") if value is Dictionary else null))
+			first.set_date(Values.string(value.get("from") if value is Dictionary else value),
+				"Start date" if last.visible else "Choose date")
+			last.set_date(Values.string(value.get("to") if value is Dictionary else null), "End date")
 		"Slider":
 			_sliders(item, value if value is Array else fallback)
 		_:
@@ -106,10 +106,14 @@ static func _line_text(input: LineEdit, text: String) -> void:
 		input.caret_column = mini(caret, text.length())
 
 
-static func _date_changed(_text: String, dates: HBoxContainer, edit: Callable) -> void:
-	var first := dates.get_child(0) as LineEdit
-	var last := dates.get_child(1) as LineEdit
-	edit.call({"from": first.text, "to": last.text} if last.visible else first.text)
+static func _date_changed(date: String, dates: HBoxContainer, key: String, edit: Callable) -> void:
+	var other := dates.get_child(1 if key == "from" else 0) as Calendar
+	if not dates.get_child(1).visible:
+		edit.call(date)
+		return
+	var other_date := other.date
+	var range_value := {"from": date, "to": other_date} if key == "from" else {"from": other_date, "to": date}
+	edit.call(range_value)
 
 
 static func _choices(item: Item, value: Variant) -> void:

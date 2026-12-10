@@ -2,6 +2,7 @@ extends SceneTree
 ## Exercises native widgets through their Controls and the shared runtime.
 
 const Suite = preload("fixture_suite.gd")
+const Calendar = preload("../addons/openui/render/openui_calendar.gd")
 const Table = preload("../addons/openui/render/openui_table.gd")
 const View = preload("../addons/openui/render/openui_view.gd")
 
@@ -22,7 +23,10 @@ func _initialize() -> void:
 func _run() -> void:
 	var modal := await _check_modal()
 	var tables := await _check_table()
-	quit(Suite.report("OpenUI native modal", modal, 8, 8) | Suite.report("OpenUI native table", tables, 6, 6))
+	var dates := await _check_dates()
+	quit(Suite.report("OpenUI native modal", modal, 8, 8)
+		| Suite.report("OpenUI native table", tables, 6, 6)
+		| Suite.report("OpenUI native calendar", dates, 7, 7))
 
 
 func _mount() -> View:
@@ -108,6 +112,63 @@ action = Button("Open", @ToAssistant("Open station"))
 		and table.data[1] == null and view.control_for("action") == null and table.next.disabled, "last page pads short columns")
 	table.previous.pressed.emit()
 	passed += _expect(table.page_label.text == "1 / 2" and view.control_for("action") is Button, "previous restores the first page")
+	view.free()
+	return passed
+
+
+func _check_dates() -> int:
+	var passed := 0
+	var view := _mount()
+	view.set_response("""
+root = Form("booking", Buttons([submit]), [FormControl("Visit", single), FormControl("Stay", span)])
+$visit = "2024-02-28"
+single = DatePicker("visit", "single", {required: true}, $visit)
+span = DatePicker("stay", "range", null, {from: "2026-12-01", to: "2026-12-12"})
+submit = Button("Send", @ToAssistant("Book"))
+""")
+	var single := view.control_for("single").get_child(0) as Calendar
+	var start := view.control_for("span").get_child(0) as Calendar
+	var finish := view.control_for("span").get_child(1) as Calendar
+	await process_frame
+	single.pressed.emit()
+	await process_frame
+	passed += _expect(single.popup.visible and single.month_label.text == "February 2024"
+		and single.popup.gui_get_focus_owner().text == "28", "calendar opens on the bound date")
+	single.next.pressed.emit()
+	var march := single.month_label.text == "March 2024"
+	single.previous.pressed.emit()
+	passed += _expect(march and single.month_label.text == "February 2024", "previous and next change the month")
+	single.popup.hide()
+	await process_frame
+	single.pressed.emit()
+	await process_frame
+	_key(KEY_RIGHT)
+	var focused := single.popup.gui_get_focus_owner() as Button
+	passed += _expect(focused != null and focused.text == "29", "arrow navigation reaches the leap day")
+	focused.pressed.emit()
+	passed += _expect(not single.popup.visible and single.text == "2024-02-29"
+		and view.runtime.read(view.runtime.frame.root.props.fields[0].props.input.props.value) == "2024-02-29",
+		"choosing a day updates the ISO binding")
+	finish.pressed.emit()
+	finish.today.pressed.emit()
+	var events: Array[Dictionary] = []
+	view.action.connect(func(event: Dictionary) -> void: events.append(event))
+	(view.control_for("submit") as Button).pressed.emit()
+	var local_today := Time.get_date_string_from_system()
+	passed += _expect(start.text == "2026-12-01" and finish.text == local_today and events.size() == 1
+		and Suite.subset({"formState": {"booking": {"visit": {"value": "2024-02-29", "componentType": "DatePicker"},
+				"stay": {"value": {"from": "2026-12-01", "to": local_today}, "componentType": "DatePicker"}}}},
+			events[0]), "range submission preserves both ISO strings and Today uses the local date")
+	start.pressed.emit()
+	await process_frame
+	_key(KEY_ESCAPE)
+	await process_frame
+	passed += _expect(not start.popup.visible and start.text == "2026-12-01", "Escape closes without selecting")
+	view.set_response('root = EditableTable("stock", [{type: "date-single", key: "day"}], [{id: "first", values: ["2026-12-10"]}])')
+	var editable := view.control_for("root").get_child(0).get_child(1) as Calendar
+	editable.pressed.emit()
+	editable.today.pressed.emit()
+	passed += _expect(editable.text == local_today and not editable.popup.visible, "editable date cells use the same calendar")
 	view.free()
 	return passed
 

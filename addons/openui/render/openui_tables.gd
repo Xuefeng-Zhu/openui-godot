@@ -4,6 +4,7 @@ extends RefCounted
 const Item = preload("openui_render_item.gd")
 const Model = preload("../lang/openui_model.gd")
 const Runtime = preload("../lang/openui_runtime.gd")
+const Calendar = preload("openui_calendar.gd")
 const Table = preload("openui_table.gd")
 const Values = preload("../lang/openui_values.gd")
 
@@ -108,6 +109,8 @@ static func _editable(item: Item, columns: Array, value: Variant) -> void:
 			var data: Variant = cells[column_index] if column_index < cells.size() else null
 			if cell is LineEdit and cell.text != Values.string(data):
 				cell.text = Values.string(data)
+			elif cell is Calendar:
+				cell.set_date(Values.string(data))
 			elif cell is SpinBox:
 				cell.set_value_no_signal(float(data) if data is float or data is int else 0.0)
 			elif cell is OptionButton:
@@ -134,10 +137,12 @@ static func _cell(column: Dictionary, change: Callable) -> Control:
 				select.set_item_metadata(select.item_count - 1, option.get("value"))
 			select.item_selected.connect(func(index: int) -> void: change.call(select.get_item_metadata(index)))
 			return select
+		"date-single":
+			var calendar := Calendar.new()
+			calendar.date_changed.connect(change)
+			return calendar
 		_:
 			var input := LineEdit.new()
-			if column.get("type") == "date-single":
-				input.placeholder_text = "YYYY-MM-DD"
 			input.text_changed.connect(change)
 			return input
 

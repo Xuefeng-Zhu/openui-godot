@@ -64,6 +64,9 @@ static func create(light: bool = false) -> Theme:
 
 	result.set_stylebox("panel", "PanelContainer", _box(card, border, 15, 17, 14))
 	_panel(result, &"OpenUIClear", Color.TRANSPARENT, Color.TRANSPARENT, 0, 0)
+	result.set_type_variation("OpenUICalendarGrid", "GridContainer")
+	result.set_constant("h_separation", "OpenUICalendarGrid", 3)
+	result.set_constant("v_separation", "OpenUICalendarGrid", 3)
 	result.set_type_variation("OpenUITableGrid", "GridContainer")
 	result.set_constant("h_separation", "OpenUITableGrid", 1)
 	result.set_constant("v_separation", "OpenUITableGrid", 1)
