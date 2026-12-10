@@ -10,7 +10,8 @@ const REPLAYS := "res://examples/chat/replays.json"
 const FIRST_REQUEST := "Show the relay inventory"
 const BRIEFING_REQUEST := "Open the mission briefing"
 const NOTES_REQUEST := "Review field notes"
-const CHUNKS_PER_TICK := 4
+@export var start_with_replay := true
+@export_range(1, 16) var replay_chunks_per_tick := 4
 
 @onready var _client: Client = %Client
 @onready var _timer: Timer = %ReplayTimer
@@ -87,7 +88,7 @@ func _ready() -> void:
 		_messages.append({"role": "system", "content": system})
 	_status.text = _mode_label()
 	_update_send(_composer.text)
-	if not _live:
+	if not _live and start_with_replay:
 		var initial := BRIEFING_REQUEST if "--show-briefing" in flags else FIRST_REQUEST
 		_ask(initial)
 
@@ -217,7 +218,7 @@ func _select_replay(message: String, event: Dictionary) -> String:
 
 
 func _tick() -> void:
-	for _index: int in CHUNKS_PER_TICK:
+	for _index: int in replay_chunks_per_tick:
 		if _offset >= _chunks.size():
 			_timer.stop()
 			_active.end()
