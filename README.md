@@ -42,6 +42,8 @@ func _ready() -> void:
 
 Use `light_theme` to switch palettes, `control_for(statement_id)` to find a native Control, and `reset()` to clear the response and its state. Set a custom `library` before the first response when using a host-specific LibrarySpec.
 
+While streaming, `pending_placeholder` defaults to `OpenUIView.PendingPlaceholder.OMIT` and omits unresolved component slots as specified by OpenUI Lang 1.0 §4.5. Set it to `OpenUIView.PendingPlaceholder.SHIMMER` to reserve space as the chat demo does. With `animate = false`, those placeholders are static and new Controls appear immediately.
+
 ## Stream from an LLM
 
 Set `OPENUI_BASE_URL`, `OPENUI_MODEL`, and, for authenticated endpoints, `OPENUI_API_KEY` in the host environment. Launch the chat scene with `-- --live` to use those settings.
@@ -177,7 +179,7 @@ and fake transports. [Godot tests workflow](.github/workflows/test.yml)
 | Language regression tests | 15/15 |
 | Level 2 native Control interactions | 12/12 |
 | Native field submission and selection | Passed |
-| Retained nodes, streaming animation, and Markdown links | 10/10 |
+| Retained nodes, pending placeholders, streaming animation, and Markdown links | 14/14 |
 | Streamed bundled examples | 6/6 |
 | Standalone native component signatures | 84/84 |
 | SSE client with fake transport | 9/9 |
@@ -192,8 +194,7 @@ and fake transports. [Godot tests workflow](.github/workflows/test.yml)
 ### Streaming benchmark
 
 `push()` evaluates each delta and reconciles the latest frame at most once per
-process frame. `end()` mounts the final result immediately. Set
-`OpenUIView.animate = false` to use static skeletons and immediate reveals.
+process frame. `end()` mounts the final result immediately.
 
 Run `godot --headless --path . --script res://tests/bench_stream.gd` to time
 the recorded gallery response. On Godot 4.3 headless (Linux ARM64), seven

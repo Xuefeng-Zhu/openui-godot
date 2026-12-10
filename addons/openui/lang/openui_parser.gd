@@ -15,7 +15,11 @@ const Values = preload("openui_values.gd")
 var library: Library
 var functions: Dictionary
 ## Opt in to visual placeholders in non-final component slots.
-var show_pending := false
+var show_pending := false:
+	set(value):
+		if show_pending != value:
+			show_pending = value
+			_compiled.clear()
 var _source := Source.new()
 var _syntax: Syntax
 var _response := ""

@@ -18,6 +18,8 @@ const Table = preload("openui_table.gd")
 signal action(event: Dictionary)
 signal errors_changed(errors: Array[Dictionary])
 
+enum PendingPlaceholder { OMIT, SHIMMER }
+
 ## Register tool Callables here. Set library and functions before the first response.
 var tools: Provider = Provider.new()
 var library: Library
@@ -26,6 +28,13 @@ var functions: Dictionary = {}
 var load_remote_images := true
 ## Animate newly revealed Controls and unresolved placeholders.
 @export var animate := true
+## Shimmer reserves slots for pending components. With animation off, the slots are static.
+## Policy changes take effect on the next stream update.
+@export var pending_placeholder := PendingPlaceholder.OMIT:
+	set(value):
+		pending_placeholder = value
+		if runtime != null:
+			runtime.parser.show_pending = value == PendingPlaceholder.SHIMMER
 @export var light_theme := false:
 	set(value):
 		light_theme = value
@@ -121,7 +130,7 @@ func _ensure_runtime() -> void:
 	if runtime != null:
 		return
 	runtime = Runtime.new(library, tools, functions)
-	runtime.parser.show_pending = true
+	runtime.parser.show_pending = pending_placeholder == PendingPlaceholder.SHIMMER
 	runtime.frame_changed.connect(_on_frame_changed)
 	runtime.action_emitted.connect(action.emit)
 	runtime.errors_changed.connect(errors_changed.emit)
@@ -175,7 +184,7 @@ func _render(frame: Model.Result) -> void:
 	_submitters.clear()
 	if frame.root != null:
 		_visit(frame.root, "root", self, "", 0)
-	elif not frame.final:
+	elif not frame.final and pending_placeholder == PendingPlaceholder.SHIMMER:
 		_visit(Model.Element.new("", {}, "root", true), "root", self, "", 0)
 	for key: String in _items.keys():
 		var item: Item = _items[key]

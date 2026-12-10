@@ -50,6 +50,7 @@ func _check_themes() -> int:
 	overrides.set_constant("min_height", "OpenUISkeleton", 52)
 	overrides.set_font_size("heading", "OpenUIText", 31)
 	view.custom_theme = overrides
+	view.pending_placeholder = View.PendingPlaceholder.SHIMMER
 	view.animate = false
 	root.add_child(view)
 	view.push('root = Stack([missing])\n')

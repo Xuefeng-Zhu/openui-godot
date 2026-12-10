@@ -42,6 +42,7 @@ func _run() -> void:
 
 	var view := View.new()
 	view.library = library
+	view.pending_placeholder = View.PendingPlaceholder.SHIMMER
 	view.animate = false
 	root.add_child(view)
 	view.push('root = Stack([slot])\nslot = InventorySlot(')

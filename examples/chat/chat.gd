@@ -198,6 +198,7 @@ func _add_answer() -> View:
 	_transcript.add_child(caption)
 	var response := View.new()
 	response.light_theme = _light
+	response.pending_placeholder = View.PendingPlaceholder.SHIMMER
 	response.library = _library
 	response.tools = _data.tools
 	response.load_remote_images = _live

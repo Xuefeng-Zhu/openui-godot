@@ -21,9 +21,10 @@ func _run() -> void:
 	_library = Library.load_file()
 	var streaming := await _check_streaming()
 	streaming += await _check_animation()
+	streaming += _check_omit()
 	var examples: int = await _check_examples()
 	var signatures: int = await _check_signatures()
-	var status := Suite.report("OpenUI native streaming and links", streaming, 10, 10)
+	var status := Suite.report("OpenUI native streaming and links", streaming, 14, 14)
 	var example_count: int = _library.document.promptOptions.examples.size()
 	status |= Suite.report("OpenUI bundled examples", examples, example_count, 6)
 	status |= Suite.report("OpenUI bundled native signatures", signatures, _library.components.size(), 84)
@@ -43,6 +44,7 @@ func _mount() -> View:
 func _check_streaming() -> int:
 	var passed := 0
 	var view := _mount()
+	view.pending_placeholder = View.PendingPlaceholder.SHIMMER
 	view.push("root = Stack([missing, header, field])\nheader = CardHeader(\"Status\")\n")
 	view.push("")
 	passed += _expect(view._frame_number == 0, "pushes in one frame defer reconciliation")
@@ -85,6 +87,7 @@ func _check_streaming() -> int:
 func _check_animation() -> int:
 	var view := _mount()
 	view.animate = true
+	view.pending_placeholder = View.PendingPlaceholder.SHIMMER
 	view.push('root = Stack([title])')
 	await process_frame
 	await process_frame
@@ -101,6 +104,23 @@ func _check_animation() -> int:
 	await create_timer(0.2).timeout
 	passed += _expect(title != null and is_equal_approx(title.modulate.a, 1.0)
 		and is_zero_approx(title.position.y), "reveal settles at the container layout position")
+	view.free()
+	return passed
+
+
+func _check_omit() -> int:
+	var view := _mount()
+	var passed := 0
+	for animated: bool in [false, true]:
+		view.reset()
+		view.animate = animated
+		view.push("root = ")
+		view.flush_pending_render()
+		passed += _expect(view.control_for("root") == null, "default omits unresolved root")
+		view.push('Stack([missing, field])\nfield = Input(')
+		view.flush_pending_render()
+		passed += _expect(view.control_for("root") != null and view.control_for("missing") == null
+			and view.control_for("field") == null, "default omits unresolved slots and incomplete field")
 	view.free()
 	return passed
 
