@@ -27,7 +27,44 @@ func _initialize() -> void:
 			passed += 1
 		else:
 			printerr("FAIL %s\n  %s" % [case_id, "\n  ".join(failures)])
-	quit(Suite.report("OpenUI 1.0 level 1", passed, programs.size() + validations.size(), 59))
+	var status := Suite.report("OpenUI 1.0 level 1", passed, programs.size() + validations.size(), 59)
+	status |= _check_chunk_partitions()
+	quit(status)
+
+
+func _check_chunk_partitions() -> int:
+	var sources := PackedStringArray([
+		'root = Stack([title, body])\n// stream comment\ntitle = Text("Café # \\\"UI\\\"")\n'
+			+ '$flag = true\nbody = $flag\n  ? Text("https://example.org")\n  : Text("other")\n# trailing',
+		'root = Text("superseded")\n\n```openui-lang\nroot = Stack([title])\ntitle = Text("new")\n```\n',
+		'root = Text("discarded")\n]]>openui:content?library=test\r\n'
+			+ 'root = Stack([a])\r\na = Text("Old")\r\na = Text("New")\r\n'
+			+ ']]>openui:context\n{"ignored":true}\n]]>openui:end',
+		'root = Stack([header])\nheader = Text("ends mid-escape \\',
+	])
+	var passed := 0
+	var random := RandomNumberGenerator.new()
+	random.seed = 6
+	var parser := Parser.new(library, Suite.functions())
+	for source: String in sources:
+		var batch := parser.parse(source)
+		for partition: int in 6:
+			parser.begin_response()
+			var offset := 0
+			while offset < source.length():
+				var width := 1 if partition == 0 else random.randi_range(1, 23)
+				parser.push(source.substr(offset, width))
+				offset += width
+			var streamed := parser.end()
+			var failures: Array[String] = []
+			Suite.compare(batch.statements, streamed.statements, "partitioned statements", failures)
+			Suite.compare(batch.summary(), streamed.summary(), "partitioned result", failures)
+			if failures.is_empty():
+				passed += 1
+			else:
+				printerr("FAIL chunk partition %d for %s\n  %s" % [partition,
+					source.get_slice("\n", 0), "\n  ".join(failures)])
+	return Suite.report("OpenUI final chunk partition parity", passed, sources.size() * 6, 24)
 
 
 func _check_case(case_id: String, failures: Array[String]) -> void:

@@ -39,9 +39,9 @@ func _init(library: Library = null, provider: Provider = null, functions: Dictio
 ## Mounts a complete source. Call start() to enable tools for a newly mounted runtime.
 func load_source(source: String) -> Model.Result:
 	if _streaming:
-		parser.end()
+		parser.begin_response()
 		_streaming = false
-	return load_program(parser.parse(source))
+	return load_program(parser.parse(source, false))
 
 
 ## Mounts a parser result, retaining state already entered by the host or user.
@@ -63,7 +63,7 @@ func load_program(program: Model.Result) -> Model.Result:
 ## Streams a model response through the parser and publishes each evaluated frame.
 func push(chunk: String) -> Model.Result:
 	_streaming = true
-	return load_program(parser.push(chunk))
+	return load_program(parser.push(chunk, false))
 
 
 ## Clears the previous response's parser and tools while retaining user state.
@@ -78,7 +78,7 @@ func end() -> Model.Result:
 	if not _streaming and _program != null and _program.final:
 		return frame
 	_streaming = false
-	load_program(parser.end())
+	load_program(parser.end(false))
 	return start()
 
 

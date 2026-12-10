@@ -2,6 +2,8 @@ class_name OpenUISource
 extends RefCounted
 ## Selects the OpenUI program from a stored message or a Markdown response.
 
+const MARKER_PREFIX := "]]>openui:"
+
 var _header := RegEx.create_from_string("^\\s*\\$?[A-Za-z_][A-Za-z0-9_]*\\s*=(?!=)")
 var _marker := RegEx.create_from_string(
 	"(?m)(?:^\\]\\]>openui:[a-z]+|\\]\\]>openui:content)(?:\\?[^\\r\\n]*)?(?=\\r?$)"
@@ -10,13 +12,18 @@ var _tag := RegEx.create_from_string("^[A-Za-z0-9_+-]+(?=[ \\t\\r\\n]|$)")
 
 
 func prepare(source: String, final: bool = true) -> String:
+	var content := message_content(source, final)
+	# Plain Lang can go straight to the incremental syntax scanner. Comments
+	# still need stripping, but only fences need the line-by-line selection.
+	if "```" not in content:
+		return _strip_comments(content).strip_edges(true, false)
 	var blocks: Array[String] = []
 	var outside := PackedStringArray()
 	var block := PackedStringArray()
 	var in_block := false
 	var skip := false
 	var quote := ""
-	var lines := message_content(source, final).split("\n")
+	var lines := content.split("\n")
 	for index: int in lines.size():
 		var line := lines[index] + ("\n" if index < lines.size() - 1 else "")
 		var trimmed := line.lstrip(" \t")
@@ -62,10 +69,16 @@ func prepare(source: String, final: bool = true) -> String:
 
 ## Returns the last program section without storage markers or context.
 func message_content(source: String, final: bool = true) -> String:
-	const PREFIX := "]]>openui:"
+	# A split marker can start at the end of the current chunk.
+	if "]]>" not in source:
+		if not final and source.ends_with("]]"):
+			return source.left(source.length() - 2)
+		if not final and (source == "]" or source.ends_with("\n]")):
+			return source.left(source.length() - 1)
+		return source
 	if not final and not source.ends_with("\n"):
 		var last_line := source.substr(source.rfind("\n") + 1)
-		if not last_line.is_empty() and (PREFIX.begins_with(last_line) or last_line.begins_with(PREFIX)):
+		if not last_line.is_empty() and (MARKER_PREFIX.begins_with(last_line) or last_line.begins_with(MARKER_PREFIX)):
 			source = source.left(source.length() - last_line.length())
 		else:
 			var marker_index := source.rfind("]]")
@@ -80,7 +93,7 @@ func message_content(source: String, final: bool = true) -> String:
 	for marker: RegExMatch in _marker.search_all(source):
 		if include:
 			parts.append(source.substr(cursor, marker.get_start() - cursor).trim_suffix("\n").trim_suffix("\r"))
-		var kind := marker.get_string().substr(PREFIX.length()).get_slice("?", 0).get_slice(" ", 0)
+		var kind := marker.get_string().substr(MARKER_PREFIX.length()).get_slice("?", 0).get_slice(" ", 0)
 		if kind == "content":
 			parts.clear()
 			include = true
@@ -117,6 +130,8 @@ func _fence_quote(line: String, quote: String, allow: bool) -> String:
 
 
 func _strip_comments(source: String) -> String:
+	if "#" not in source and "//" not in source:
+		return source
 	var parts := PackedStringArray()
 	var quote := ""
 	var start := 0

@@ -28,6 +28,7 @@ var _completed: Dictionary = {}
 var _compiled: Dictionary = {}
 var _depth_exceeded := false
 var _ended: Model.Result
+var _evaluated_end: Model.Result
 
 
 func _init(spec: Library = null, implementations: Dictionary = {}) -> void:
@@ -38,11 +39,13 @@ func _init(spec: Library = null, implementations: Dictionary = {}) -> void:
 
 ## Accepts another chunk and returns a frame with state defaults and an evaluated root.
 ## Once end() is called, the next push() starts a new response.
-func push(chunk: String) -> Model.Result:
+## A runtime with its own state and tool data can request only the compiled program.
+func push(chunk: String, evaluate_root: bool = true) -> Model.Result:
 	if _ended != null:
 		begin_response()
 	_response += chunk
-	return _advance(false)
+	var program := _advance(false)
+	return evaluate(program, program.defaults) if evaluate_root else program
 
 
 ## Discards the previous response, including an interrupted stream.
@@ -53,21 +56,27 @@ func begin_response() -> void:
 	_compiled.clear()
 	_depth_exceeded = false
 	_ended = null
+	_evaluated_end = null
 
 
 ## Finalizes the pending tail, including any implicitly closed redefinition.
-func end() -> Model.Result:
+func end(evaluate_root: bool = true) -> Model.Result:
 	if _ended == null:
 		_ended = _advance(true)
-	return _ended
+	if not evaluate_root:
+		return _ended
+	if _evaluated_end == null:
+		_evaluated_end = evaluate(_ended, _ended.defaults)
+	return _evaluated_end
 
 
 ## Parses independently of any stream currently open on this instance.
-func parse(source: String) -> Model.Result:
+func parse(source: String, evaluate_root: bool = true) -> Model.Result:
 	var prepared := _source.prepare(source)
 	var scanned := _syntax.scan(prepared)
-	return _build(_collect(scanned), source, not prepared.strip_edges().is_empty(),
+	var program := _build(_collect(scanned), source, not prepared.is_empty(),
 		scanned.incomplete, true, "", scanned.depth_exceeded, {})
+	return evaluate(program, program.defaults) if evaluate_root else program
 
 
 ## Merges a complete edit response and prunes unreachable values and tools.
@@ -128,7 +137,7 @@ func _advance(final: bool) -> Model.Result:
 			current[id] = scanned.tail
 			if not final:
 				provisional = id
-	return _build(current, _response, not prepared.strip_edges().is_empty(), scanned.incomplete,
+	return _build(current, _response, not prepared.is_empty(), scanned.incomplete,
 		final, provisional, _depth_exceeded or scanned.depth_exceeded, {} if final else _compiled)
 
 
@@ -142,7 +151,7 @@ func _build(raw: Dictionary, source: String, has_text: bool, incomplete: bool, f
 	if depth_exceeded:
 		program.parser_errors.append(Diagnostic.make("parser", Diagnostic.PARSE_EXCEPTION,
 			"Program exceeds the expression nesting limit"))
-		return evaluate(program, {})
+		return program
 	if raw.has("root"):
 		program.entry = "root"
 	elif not library.root.is_empty():
@@ -155,11 +164,13 @@ func _build(raw: Dictionary, source: String, has_text: bool, incomplete: bool, f
 	var refs := {}
 	var diagnostics := {}
 	var state_names := {}
-	var compiler := Compiler.new(library, final, show_pending)
+	var compiler: Compiler
 	for name: String in raw:
 		var statement: Dictionary = raw[name]
 		var item: Dictionary = cache.get(name, {})
 		if not is_same(item.get("raw"), statement):
+			if compiler == null:
+				compiler = Compiler.new(library, final, show_pending)
 			compiler.errors = []
 			item = {"raw": statement, "compiled": compiler.compile(statement),
 				"errors": compiler.errors, "references": Dependencies.references(statement.expression)}
@@ -211,7 +222,7 @@ func _build(raw: Dictionary, source: String, has_text: bool, incomplete: bool, f
 		if not defaults.has(name):
 			defaults[name] = null
 	program.defaults = defaults
-	return evaluate(program, defaults)
+	return program
 
 
 func _static_non_component(program: Model.Result) -> bool:

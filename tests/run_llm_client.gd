@@ -42,7 +42,8 @@ func _run() -> void:
 	_view.animate = false
 	root.add_child(_view)
 	_client.set_process(false)
-	_client.delta.connect(func(text: String) -> void: _deltas.append(text))
+	var record_delta := func(text: String) -> void: _deltas.append(text)
+	_client.delta.connect(record_delta)
 	_client.completed.connect(func(text: String) -> void: _completed.append(text))
 	_client.failed.connect(func(message: String, status: int) -> void: _errors.append({"message": message, "status": status}))
 	_client.cancelled.connect(func() -> void: _cancelled += 1)
@@ -137,8 +138,27 @@ func _run() -> void:
 		and _view.control_for("title").text.contains("After") and _view.control_for("input") == input,
 		"completed edit merges once into the mounted view")
 
-	print("OpenUI Chat Completions client: %d/13 passed" % _passed)
-	quit(0 if _passed == 13 else 1)
+	var frames: Array[String] = []
+	_view.runtime.frame_changed.connect(func(frame: View.Model.Result) -> void:
+		frames.append(frame.source))
+	var split := 'root = TextContent('
+	var tail := '"SSE burst")'
+	var packet := {"status": 200, "bytes": (_chunk(split) + _chunk(tail)).to_utf8_buffer()}
+	_begin([packet], _view)
+	frames.clear()
+	_drain()
+	_check(frames == [split, split + tail] and _deltas[-2] == split and _deltas[-1] == tail,
+		"delta observers still receive individual chunks with up-to-date view frames")
+	_client.cancel()
+	_client.delta.disconnect(record_delta)
+	_begin([packet], _view)
+	frames.clear()
+	_drain()
+	_check(frames == [split + tail], "one packet without delta observers evaluates once")
+	_client.cancel()
+
+	print("OpenUI Chat Completions client: %d/15 passed" % _passed)
+	quit(0 if _passed == 15 else 1)
 
 
 func _begin(packets: Array[Dictionary], view: View = null, edit: bool = false) -> void:

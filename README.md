@@ -190,14 +190,15 @@ and fake transports. [Godot tests workflow](.github/workflows/test.yml)
 | Suite | Godot 4.3 |
 | --- | ---: |
 | OpenUI Lang 1.0 level 1 | 59/59 |
+| Final batch equality across chunk partitions | 24/24 |
 | Level 2 runtime interactions | 12/12 |
-| Language regression tests | 16/16 |
+| Language regression tests | 17/17 |
 | Level 2 native Control interactions | 12/12 |
 | Native field submission and selection | Passed |
 | Retained nodes, pending placeholders, streaming animation, and Markdown links | 14/14 |
 | Streamed bundled examples | 6/6 |
 | Standalone native component signatures | 84/84 |
-| SSE client with fake transport | 13/13 |
+| SSE client with fake transport | 15/15 |
 | LibrarySpec prompt generation | 6/6 |
 | Offline chat interactions, edits, scroll following, and retry | 18/18 |
 | Native modal overlay | 8/8 |
@@ -208,20 +209,27 @@ and fake transports. [Godot tests workflow](.github/workflows/test.yml)
 
 ### Streaming benchmark
 
-`push()` evaluates each delta and reconciles the latest frame at most once per
-process frame. `end()` mounts the final result immediately.
+`push()` compiles the new source and evaluates it once with the runtime's state
+and tool data. The view reconciles the latest frame at most once per process
+frame, and `end()` mounts the final result immediately. `OpenUIClient` combines
+SSE deltas from one transport poll when there are no `delta` signal listeners.
+Listeners receive each original delta after its view frame is evaluated.
 
 Run `godot --headless --path . --script res://tests/bench_stream.gd` to time
 the recorded gallery response. On Godot 4.3 headless (Linux ARM64), seven
-measured runs yielded 294 deltas of up to 38 characters.
+measured runs yielded 294 deltas of up to 38 characters in each mode. The SSE
+transport fed up to eight deltas per poll.
 
-| Per-delta work | Median | p95 |
+| Main-thread work | Before p50 / p95 | After p50 / p95 |
 | --- | ---: | ---: |
-| Parse and evaluate | 6.771 ms | 10.411 ms |
-| Reconcile native Controls | 0.961 ms | 1.770 ms |
-| Total | 7.502 ms | 11.641 ms |
+| Direct time to first Control | 7.607 / 7.866 ms | 7.942 / 12.225 ms |
+| Direct push and reconciliation per delta | 6.080 / 10.561 ms | 4.105 / 7.466 ms |
+| SSE time to first Control | 13.216 / 15.482 ms | 5.363 / 6.833 ms |
+| SSE ingest and reconciliation per burst | 35.248 / 74.910 ms | 7.102 / 9.776 ms |
+| SSE total per delta, amortized within a burst | 4.972 / 9.748 ms | 0.965 / 1.432 ms |
 
-The benchmark excludes frame waits, layout, and GPU drawing.
+Time to first Control counts the measured work through the first mount. The
+benchmark excludes frame waits, layout, network I/O, and GPU drawing.
 
 ## Component coverage
 

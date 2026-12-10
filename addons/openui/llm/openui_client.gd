@@ -42,6 +42,7 @@ var _sse: SSE
 var _view: View
 var _status := 0
 var _text := ""
+var _view_chunks := PackedStringArray()
 var _finish_reason := ""
 var _error_body := PackedByteArray()
 var _last_activity := 0
@@ -146,6 +147,9 @@ func _process(_elapsed: float) -> void:
 				_receive(event)
 				if _transport != transport:
 					return
+			_flush_view_chunks()
+			if _transport != transport:
+				return
 		else:
 			_error_body.append_array(bytes.slice(0, MAX_ERROR_BYTES - _error_body.size()))
 
@@ -190,7 +194,11 @@ func _receive(event: String) -> void:
 		if content is String and not content.is_empty():
 			_text += content
 			if is_instance_valid(_view):
-				_view.push(content)
+				# A delta listener may inspect the view inside its callback.
+				if delta.get_connections().is_empty():
+					_view_chunks.append(content)
+				else:
+					_view.push(content)
 			if _transport == transport:
 				delta.emit(content)
 	if _transport == transport and reason is String and not reason.is_empty() and reason != "stop":
@@ -198,6 +206,10 @@ func _receive(event: String) -> void:
 
 
 func _complete() -> void:
+	var transport := _transport
+	_flush_view_chunks()
+	if _transport != transport:
+		return
 	var view := _view
 	var program := _source.message_content(_text)
 	_close()
@@ -207,6 +219,10 @@ func _complete() -> void:
 
 
 func _fail(message: String) -> void:
+	var transport := _transport
+	_flush_view_chunks()
+	if _transport != transport:
+		return
 	var status := _status
 	_keep_partial()
 	failed.emit(message, status)
@@ -222,10 +238,20 @@ func _keep_partial() -> void:
 		view.flush_pending_render()
 
 
+func _flush_view_chunks() -> void:
+	if _view_chunks.is_empty():
+		return
+	var chunk := "".join(_view_chunks)
+	_view_chunks.clear()
+	if is_instance_valid(_view):
+		_view.push(chunk)
+
+
 func _close() -> void:
 	_transport.close()
 	_transport = null
 	_view = null
+	_view_chunks.clear()
 	set_process(false)
 
 

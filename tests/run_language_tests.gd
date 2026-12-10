@@ -24,7 +24,7 @@ func _run() -> void:
 		_partial_string, _partial_call, _forward_reference, _pending_duplicate, _split_boundaries,
 		_persistent_defaults, _default_library, _tool_dependencies, _stale_query, _query_cycle,
 		_mutation_in_flight, _action_capture, _form_validation, _error_signals, _nesting_limit,
-		_prune_tools_in_edit,
+		_prune_tools_in_edit, _runtime_evaluates_once,
 	]
 	var passed := 0
 	for test: Callable in tests:
@@ -34,7 +34,7 @@ func _run() -> void:
 			passed += 1
 		else:
 			printerr("FAIL %s\n  %s" % [test.get_method(), "\n  ".join(_failures)])
-	quit(Suite.report("OpenUI language tests", passed, tests.size(), 16))
+	quit(Suite.report("OpenUI language tests", passed, tests.size(), 17))
 
 
 func _expect(actual: Variant, expected: Variant, label: String) -> void:
@@ -61,6 +61,19 @@ $draft = "saved"
 		"keptMutation", "args", "$draft"], "edit retains reachable tools, their inputs, and state")
 	var no_root := parser.parse(parser.merge(source, "root = null"))
 	_expect(no_root.statements.size(), 11, "merge skips pruning without an explicit root")
+
+
+func _runtime_evaluates_once() -> void:
+	var calls: Array[String] = []
+	var runtime := Runtime.new(_library, null, {"Upper": func(args: Dictionary) -> String:
+		calls.append(args.text)
+		return str(args.text).to_upper()})
+	var first := runtime.push('root = Text(@Upper("first"))')
+	_expect(first.root.props.text, "FIRST", "runtime evaluates streamed props")
+	_expect(calls, ["first"], "runtime evaluates a streamed function once")
+	var final := runtime.end()
+	_expect(final.root.props.text, "FIRST", "runtime evaluates final props")
+	_expect(calls, ["first", "first"], "runtime finalization evaluates once")
 
 
 func _partial_string() -> void:
