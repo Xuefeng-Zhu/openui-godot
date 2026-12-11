@@ -5,7 +5,12 @@ const Library = preload("../addons/openui/lang/openui_library_spec.gd")
 const Model = preload("../addons/openui/lang/openui_model.gd")
 const Parser = preload("../addons/openui/lang/openui_parser.gd")
 const Runtime = preload("../addons/openui/lang/openui_runtime.gd")
+const Source = preload("../addons/openui/lang/openui_source.gd")
 const Tools = preload("../addons/openui/lang/openui_tool_provider.gd")
+
+class BatchSource extends Source:
+	func prepare_append(source: String, _chunk: String, final: bool) -> String:
+		return prepare(source, final)
 
 signal release_query
 signal release_mutation
@@ -26,7 +31,7 @@ func _run() -> void:
 		_mutation_in_flight, _action_capture, _form_validation, _error_signals, _nesting_limit,
 		_prune_tools_in_edit, _runtime_evaluates_once, _numeric_keys, _split_marker_and_literal,
 		_each_scope, _missing_operand, _patch_empty_program, _builtin_field_paths, _unicode_strings,
-		_sort_collation,
+		_sort_collation, _incremental_source,
 	]
 	var passed := 0
 	for test: Callable in tests:
@@ -36,7 +41,7 @@ func _run() -> void:
 			passed += 1
 		else:
 			printerr("FAIL %s\n  %s" % [test.get_method(), "\n  ".join(_failures)])
-	quit(Suite.report("OpenUI language tests", passed, tests.size(), 25))
+	quit(Suite.report("OpenUI language tests", passed, tests.size(), 26))
 
 
 func _expect(actual: Variant, expected: Variant, label: String) -> void:
@@ -78,6 +83,29 @@ func _sort_collation() -> void:
 		+ ' + "/" + @Sort(names, "label", "desc").id)')
 	_expect(result.root.props.text, "ae,Æ,C,Č,o,ø,s,ss,ß,z/first,second/first,second",
 		"en-US Latin order includes expansions and stable equivalent keys")
+
+
+func _incremental_source() -> void:
+	var body := '  # introduction\r\nroot = Stack([item]) // comment\nitem = Text("# // \\"quoted\\" arr]]")'
+	var samples := [body, '```openui-lang\r\n' + body + '\n```\nDone.',
+		'Intro\nroot = Text("Outside")\n```openui-lang\n' + body + '\n```',
+		']]>openui:content?library=default\n```\n' + body + '\n```\n]]>openui:end',
+		body + '\n]]>openui:context\n{}\n]]>openui:end\n]]>openui:content\nroot = Text("New")',
+		'root = Text("keep ]]>openui:content?x\\ncontinued")\n//tail',
+		'root = Text("first")\r\n\r\n ? Text("second") : Text("third")']
+	for sample: String in samples:
+		for step: int in [1, 7, 29]:
+			var parser := Parser.new(_library)
+			var reference := Parser.new(_library)
+			reference._source = BatchSource.new()
+			for offset: int in range(0, sample.length(), step):
+				var chunk := sample.substr(offset, step)
+				var expected := reference.push(chunk)
+				var actual := parser.push(chunk)
+				var label := "source parity at chunk %d (size %d)" % [offset, step]
+				_expect(actual.summary(), expected.summary(), label)
+				_expect(actual.statements, expected.statements, label + " statements")
+			_expect(parser.end().summary(), reference.end().summary(), "source parity on end")
 
 
 func _patch_empty_program() -> void:

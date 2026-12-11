@@ -23,7 +23,8 @@ var show_pending := false:
 var _source := Source.new()
 var _syntax: Syntax
 var _response := ""
-var _prefix := ""
+var _prepared := ""
+var _consumed := 0
 var _completed: Dictionary = {}
 var _compiled: Dictionary = {}
 var _completed_errors: Array[Dictionary] = []
@@ -44,14 +45,16 @@ func push(chunk: String, evaluate_root: bool = true) -> Model.Result:
 	if _ended != null:
 		begin_response()
 	_response += chunk
-	var program := _advance(false)
+	var program := _advance(false, chunk)
 	return evaluate(program, program.defaults) if evaluate_root else program
 
 
 ## Discards the previous response, including an interrupted stream.
 func begin_response() -> void:
 	_response = ""
-	_prefix = ""
+	_prepared = ""
+	_consumed = 0
+	_source.begin_stream()
 	_completed.clear()
 	_compiled.clear()
 	_completed_errors.clear()
@@ -121,19 +124,20 @@ func _collect(scanned: Syntax.Scan) -> Dictionary:
 	return statements
 
 
-func _advance(final: bool) -> Model.Result:
-	var prepared := _source.prepare(_response, final)
-	var offset := _prefix.length()
+func _advance(final: bool, chunk: String = "") -> Model.Result:
+	var prepared := _source.prepare_append(_response, chunk, final)
+	var offset := _consumed
 	var suffix := prepared.substr(offset)
-	if not prepared.begins_with(_prefix) or (offset > 0 and suffix.strip_edges().begins_with("?")):
-		_prefix = ""
+	if (not _source.stream_append_only and not prepared.begins_with(_prepared.left(offset))) \
+			or (offset > 0 and suffix.strip_edges().begins_with("?")):
 		_completed.clear()
 		_compiled.clear()
 		_completed_errors.clear()
 		offset = 0
 		suffix = prepared
 	var scanned := _syntax.scan(suffix)
-	_prefix = prepared.left(offset + scanned.consumed)
+	_prepared = prepared
+	_consumed = offset + scanned.consumed
 	_completed_errors.append_array(scanned.completed_errors)
 	for item: Dictionary in scanned.completed:
 		_completed[item.id] = item

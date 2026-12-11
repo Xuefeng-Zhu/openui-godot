@@ -9,6 +9,100 @@ var _marker := RegEx.create_from_string(
 	"(?m)(?:^\\]\\]>openui:[a-z]+|\\]\\]>openui:content)(?:\\?[^\\r\\n]*)?(?=\\r?$)"
 	+ "|^\\]\\]>openui:scripts [^\\r\\n]*(?=\\r?$)")
 var _tag := RegEx.create_from_string("^[A-Za-z0-9_+-]+(?=[ \\t\\r\\n]|$)")
+var _stream_header := RegEx.create_from_string(
+	"^(?:\\]\\]>openui:content(?:\\?[^\\r\\n]*)?\\r?\\n)?(?:[ \\t]*```(?:openui-lang)?[ \\t]*\\r?\\n)?")
+
+var stream_append_only := false
+var _stream_prepared := ""
+var _stream_overlap := ""
+var _stream_quote := ""
+var _stream_escape := false
+var _stream_comment := false
+var _stream_slash := false
+var _stream_legacy := false
+var _stream_opening := false
+
+
+func begin_stream() -> void:
+	_stream_prepared = ""
+	_stream_overlap = ""
+	_stream_quote = ""
+	_stream_escape = false
+	_stream_comment = false
+	_stream_slash = false
+	_stream_legacy = false
+	_stream_opening = false
+	stream_append_only = false
+
+
+## Incrementally normalizes plain source and the usual leading fence/content
+## header. A later fence or marker may reinterpret earlier lines, so use the
+## full message rules for those responses.
+func prepare_append(source: String, chunk: String, final: bool) -> String:
+	stream_append_only = false
+	if _stream_legacy:
+		return prepare(source, final)
+	var probe := _stream_overlap + chunk
+	var special := "```" in probe or "]]>" in probe
+	_stream_overlap = probe.right(2)
+	if _stream_opening or special:
+		var header_end := _stream_header.search(source).get_end()
+		var body := source.substr(header_end)
+		if header_end > 0 and not "```" in body and not "]]>" in body:
+			begin_stream()
+			_stream_overlap = body.right(2)
+			_append_stream_body(body)
+		elif not final and not "\n" in body:
+			_stream_opening = true
+			return prepare(source, final)
+		else:
+			_stream_legacy = true
+			return prepare(source, final)
+	else:
+		stream_append_only = true
+		_append_stream_body(chunk)
+	if not final and source.ends_with("]") and _pending_marker_start(source) >= 0:
+		stream_append_only = false
+		return prepare(source, false)
+	return _stream_prepared
+
+
+func _append_stream_body(chunk: String) -> void:
+	var parts := PackedStringArray()
+	var start := 0
+	for index: int in chunk.length():
+		var character := chunk[index]
+		if _stream_comment:
+			if character == "\n":
+				_stream_comment = false
+				start = index
+			continue
+		if not _stream_quote.is_empty():
+			if _stream_escape:
+				_stream_escape = false
+			elif character == "\\":
+				_stream_escape = true
+			elif character == _stream_quote:
+				_stream_quote = ""
+		elif _stream_slash and character == "/":
+			if index == 0:
+				_stream_prepared = _stream_prepared.left(-1)
+			else:
+				parts.append(chunk.substr(start, index - 1 - start))
+			_stream_slash = false
+			_stream_comment = true
+		elif character == "#":
+			parts.append(chunk.substr(start, index - start))
+			_stream_slash = false
+			_stream_comment = true
+		else:
+			_stream_slash = character == "/"
+			if character == '"' or character == "'":
+				_stream_quote = character
+	if not _stream_comment:
+		parts.append(chunk.substr(start))
+	var addition := "".join(parts)
+	_stream_prepared += addition.strip_edges(true, false) if _stream_prepared.is_empty() else addition
 
 
 func prepare(source: String, final: bool = true) -> String:
