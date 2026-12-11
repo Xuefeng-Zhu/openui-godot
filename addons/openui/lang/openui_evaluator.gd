@@ -70,6 +70,8 @@ func _reference(name: String, ctx: Dictionary, depth: int) -> Variant:
 	var target: Dictionary = _statements[name]
 	var local := ctx.duplicate()
 	local.id = name
+	if not ctx.locals.is_empty():
+		local.locals = {}
 	ctx.active[name] = true
 	var result: Variant
 	match target.kind:

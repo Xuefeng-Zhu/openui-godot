@@ -25,6 +25,7 @@ func _run() -> void:
 		_persistent_defaults, _default_library, _tool_dependencies, _stale_query, _query_cycle,
 		_mutation_in_flight, _action_capture, _form_validation, _error_signals, _nesting_limit,
 		_prune_tools_in_edit, _runtime_evaluates_once, _numeric_keys, _split_marker_and_literal,
+		_each_scope,
 	]
 	var passed := 0
 	for test: Callable in tests:
@@ -34,7 +35,7 @@ func _run() -> void:
 			passed += 1
 		else:
 			printerr("FAIL %s\n  %s" % [test.get_method(), "\n  ".join(_failures)])
-	quit(Suite.report("OpenUI language tests", passed, tests.size(), 19))
+	quit(Suite.report("OpenUI language tests", passed, tests.size(), 20))
 
 
 func _expect(actual: Variant, expected: Variant, label: String) -> void:
@@ -277,13 +278,22 @@ func _dispatch_without_wait(runtime: Runtime, action: Model.Action) -> void:
 	await runtime.dispatch(action)
 
 
+func _each_scope() -> void:
+	var parser := Parser.new(_library)
+	var result := parser.parse('root = Text(@Each(["local"], "t", helper)[0])\nhelper = t\nt = "global"')
+	_expect(result.summary().root, {"type": "Text", "props": {"text": "global"}},
+		"a named helper resolves references in its declaration scope")
+	_expect(result.errors, [], "shadowed global reference resolves without errors")
+
+
 func _action_capture() -> void:
 	var runtime := Runtime.new(_library)
-	runtime.load_source('$prefix = "a"\nroot = Stack(@Each(["x", "y"], "item", '
-		+ 'Button(item, @Set($picked, $prefix + item))))')
+	runtime.load_source('$prefix = "a"\nitem = "global"\nhelper = item\nroot = Stack(@Each(["x", "y"], "item", '
+		+ 'Button(item, @Set($picked, $prefix + item + helper))))')
 	runtime.set_state("$prefix", "b")
 	await runtime.dispatch(runtime.frame.root.props.children[1].props.action)
-	_expect(runtime.frame.state.get("$picked"), "by", "iteration binding and live state at dispatch")
+	_expect(runtime.frame.state.get("$picked"), "byglobal",
+		"dispatch uses captured loop value, live state and declaration-scoped helper")
 
 
 func _form_validation() -> void:
