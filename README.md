@@ -64,6 +64,12 @@ While streaming, `pending_placeholder` defaults to `OpenUIView.PendingPlaceholde
 
 Set `OPENUI_BASE_URL`, `OPENUI_MODEL`, and, for authenticated endpoints, `OPENUI_API_KEY` in the host environment. Launch the chat scene with `-- --live` to use those settings.
 
+For a self-hosted relay, use chunked SSE over HTTP/1.1 or send
+`Connection: close` on a close-delimited response. Godot 4.3 needs the
+explicit header for its built-in close framing. OpenUI Godot can also read
+an implicitly closed response when the server identifies it as
+`Content-Type: text/event-stream`.
+
 ```sh
 godot --path . res://examples/chat/chat.tscn -- --live
 ```
