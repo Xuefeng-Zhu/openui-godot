@@ -8,14 +8,30 @@ Stream an LLM response into native Godot Controls. OpenUI Godot turns [OpenUI La
 
 [Mission briefing in light theme](docs/screenshots/chat-light.png) · [Gallery in dark theme](docs/screenshots/gallery-dark.png) · [Gallery in light theme](docs/screenshots/gallery-light.png) · [Modal with a paginated table and date picker](docs/screenshots/native-widgets-dark.png)
 
+**Public demo video URL** — Pending Frank's approval to upload.
+
+## Run the demo
+
+Clone the project with Git, or download and unzip the repository's source ZIP.
+
+```sh
+git clone https://github.com/Xuefeng-Zhu/openui-godot.git
+cd openui-godot
+godot --editor --path .
+```
+
+With Godot 4.3 or later, open `project.godot` in the extracted folder if you
+downloaded the ZIP. Press F5 in the editor. Signal Ridge starts in offline replay
+mode without a key. Reserve a field kit to change the game inventory, open the
+mission briefing to submit a field note, or choose a suggested follow-up.
+**Gallery** opens the Ridgeline Observatory dashboard.
+
 ## Install
 
 Copy `addons/openui/` into a Godot 4.3+ project. Enable **OpenUI Godot**
 under **Project > Project Settings > Plugins** to register **OpenUIView**
 in the Create New Node dialog. The addon is pure GDScript and requires no
 autoloads.
-
-To run the demos from this repository, import `project.godot` and press F5. Signal Ridge opens in offline replay mode without a key. Reserve a field kit to change the game inventory, open the mission briefing to submit a field note, or click a suggested follow-up. **Gallery** opens the Ridgeline Observatory dashboard.
 
 ### Install from Asset Library
 

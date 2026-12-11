@@ -22,9 +22,9 @@ OpenUI LibrarySpec and a streaming client for Chat Completions endpoints.
 
 ## Package
 
-Use a commit-specific archive from the source repository. The repository's
-`.gitattributes` keeps demos, tests, and videos out of that archive. The
-addon includes its license, LibrarySpec, and local installation instructions.
+Build the listing ZIP from the release commit with
+`git archive --format=zip --output=openui-godot-addon.zip HEAD addons/openui`.
+The addon includes its license, LibrarySpec, and installation instructions.
 Use the raw file URL at the release commit for the listing icon. Enable
 **OpenUI Godot** under **Project > Project Settings > Plugins**, then add an
 **OpenUIView** in the editor. [Godot Asset Library guidelines](https://docs.godotengine.org/en/4.3/community/asset_library/submitting_to_assetlib.html)
