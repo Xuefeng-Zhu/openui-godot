@@ -8,6 +8,7 @@ const Provider = preload("../addons/openui/lang/openui_tool_provider.gd")
 const Source = preload("../addons/openui/lang/openui_source.gd")
 
 signal query_replied(result: Variant)
+signal mutation_replied(result: Variant)
 
 var _library: Library
 
@@ -38,12 +39,17 @@ func _run() -> void:
 	for failure: String in query_failures:
 		printerr("FAIL query feedback: ", failure)
 	print("OpenUI native query loading, errors, and retry: ", "passed" if query_failures.is_empty() else "failed")
+	var mutation_failures := await _check_mutation_edit()
+	for failure: String in mutation_failures:
+		printerr("FAIL mutation during edit: ", failure)
+	print("OpenUI native mutation during edit: ", "passed" if mutation_failures.is_empty() else "failed")
 	var storage_failures := _check_storage()
 	for failure: String in storage_failures:
 		printerr("FAIL state and message storage: ", failure)
 	print("OpenUI view state and stored messages: ", "passed" if storage_failures.is_empty() else "failed")
 	var status := Suite.report("OpenUI 1.0 level 2 (native Controls)", passed, cases.size(), 12)
-	quit(status if signal_failures.is_empty() and query_failures.is_empty() and storage_failures.is_empty() else 1)
+	quit(status if signal_failures.is_empty() and query_failures.is_empty()
+		and mutation_failures.is_empty() and storage_failures.is_empty() else 1)
 
 
 func _mount() -> View:
@@ -53,6 +59,44 @@ func _mount() -> View:
 	view.functions = Suite.functions()
 	root.add_child(view)
 	return view
+
+
+func _check_mutation_edit() -> Array[String]:
+	var failures: Array[String] = []
+	var view := _mount()
+	var calls: Array[Dictionary] = []
+	var successes: Array[String] = []
+	view.tools.register("reserve", func(args: Dictionary) -> Variant:
+		calls.append(args)
+		return await mutation_replied)
+	view.set_response('root = Stack([heading, button, status])\nheading = Text("Before")\n'
+		+ 'button = Button("Reserve", Action([@Run(reserve)]))\n'
+		+ 'reserve = Mutation("reserve", {})\nstatus = Text(reserve.status)')
+	view.runtime.frame_changed.connect(func(_frame: RefCounted) -> void:
+		var status := view.control_for("status") as RichTextLabel
+		if status != null and status.get_parsed_text() == "success":
+			successes.append(status.get_parsed_text()))
+	var button := view.control_for("button") as Button
+	if button == null:
+		failures.append("expected a native button and editable response")
+		view.free()
+		return failures
+	button.pressed.emit()
+	Suite.compare(true, view.begin_edit(), "begin edit while pending", failures)
+	view.push('heading = Text("After reservation")')
+	view.end()
+	Suite.compare(true, 'heading = Text("After reservation")' in view.runtime.frame.source, "heading committed", failures)
+	Suite.compare(button, view.control_for("button"), "button retained", failures)
+	var status := view.control_for("status") as RichTextLabel
+	Suite.compare("loading", status.get_parsed_text() if status != null else null, "pending status after edit", failures)
+	button.pressed.emit()
+	button.pressed.emit()
+	Suite.compare(1, calls.size(), "one invocation while pending", failures)
+	mutation_replied.emit({"reserved": 1})
+	await view.runtime.wait_idle()
+	Suite.compare(["success"], successes, "one successful completion", failures)
+	view.free()
+	return failures
 
 
 func _check_storage() -> Array[String]:

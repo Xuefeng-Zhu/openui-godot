@@ -27,6 +27,7 @@ class Query:
 class Mutation:
 	var expression: Dictionary
 	var status := "idle"
+	var ticket := 0
 	var data: Variant
 	var error: Dictionary = {}
 
@@ -60,7 +61,7 @@ func configure(program: Model.Result) -> void:
 			queries[name] = query
 		elif statement.kind == "mutation":
 			var mutation: Mutation = _mutations.get(name)
-			if mutation == null or mutation.expression != statement.expression or mutation.status == "loading":
+			if mutation == null or mutation.expression != statement.expression:
 				mutation = Mutation.new()
 				mutation.expression = statement.expression
 			mutations[name] = mutation
@@ -92,6 +93,7 @@ func stop() -> void:
 		_cancel_timer(query)
 	for mutation: Mutation in _mutations.values():
 		if mutation.status == "loading":
+			mutation.ticket += 1
 			mutation.status = "idle"
 	changed.emit()
 
@@ -202,15 +204,16 @@ func run(name: String) -> bool:
 	var invocation: Dictionary = _evaluate.call(mutation.expression, name)
 	if invocation.is_empty():
 		return false
-	var generation := _generation
+	mutation.ticket += 1
+	var ticket := mutation.ticket
 	mutation.status = "loading"
 	mutation.error = {}
 	mutation.data = null
 	changed.emit()
-	if _generation != generation:
+	if _mutations.get(name) != mutation or mutation.ticket != ticket:
 		return false
 	var reply := await _provider.invoke(invocation.tool, invocation.args)
-	if _generation != generation:
+	if _mutations.get(name) != mutation or mutation.ticket != ticket:
 		return false
 	if reply.code.is_empty():
 		mutation.status = "success"
