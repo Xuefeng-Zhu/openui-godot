@@ -37,9 +37,10 @@ func _run() -> void:
 		printerr("FAIL native field signals: ", failure)
 	print("OpenUI native field signals: ", "passed" if signal_failures.is_empty() else "failed")
 	var query_failures := await _check_query_feedback()
+	query_failures.append_array(await _check_query_edit())
 	for failure: String in query_failures:
 		printerr("FAIL query feedback: ", failure)
-	print("OpenUI native query loading, errors, and retry: ", "passed" if query_failures.is_empty() else "failed")
+	print("OpenUI native query loading, errors, retry, and edits: ", "passed" if query_failures.is_empty() else "failed")
 	var mutation_failures := await _check_mutation_edit()
 	for failure: String in mutation_failures:
 		printerr("FAIL mutation during edit: ", failure)
@@ -60,6 +61,36 @@ func _mount() -> View:
 	view.functions = Suite.functions()
 	root.add_child(view)
 	return view
+
+
+func _check_query_edit() -> Array[String]:
+	var failures: Array[String] = []
+	var view := _mount()
+	var calls: Array[Dictionary] = []
+	var results: Array[String] = []
+	view.tools.register("inventory", func(args: Dictionary) -> Variant:
+		calls.append(args)
+		return await query_replied)
+	view.set_response('root = Stack([heading, status])\nheading = Text("Before")\n'
+		+ 'status = Text(inventory)\ninventory = Query("inventory", {item: "lamp"}, "Waiting")')
+	view.runtime.frame_changed.connect(func(_frame: RefCounted) -> void:
+		var status := view.control_for("status") as RichTextLabel
+		if status != null and status.get_parsed_text() == "In stock":
+			results.append(status.get_parsed_text()))
+	Suite.compare(true, view.begin_edit(), "begin heading edit while query is pending", failures)
+	view.push('heading = Text("After")')
+	view.end()
+	var heading := view.control_for("heading") as RichTextLabel
+	Suite.compare("After", heading.get_parsed_text() if heading != null else null, "heading committed", failures)
+	Suite.compare(true, view.runtime.query_status("inventory").get("__openui_loading"),
+		"query remains pending", failures)
+	Suite.compare([{"item": "lamp"}], calls, "heading edit reuses the pending query", failures)
+	query_replied.emit("In stock")
+	await view.runtime.wait_idle()
+	Suite.compare(["In stock"], results, "query result renders once", failures)
+	Suite.compare(1, calls.size(), "query invoked once", failures)
+	view.free()
+	return failures
 
 
 func _check_mutation_edit() -> Array[String]:

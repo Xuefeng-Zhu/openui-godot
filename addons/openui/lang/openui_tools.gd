@@ -68,9 +68,8 @@ func configure(program: Model.Result) -> void:
 	_generation += 1
 	for query: Query in _queries.values():
 		_cancel_timer(query)
-		if query.loading:
-			query.loading = false
-			query.last_invocation = {}
+		if not program.final:
+			_invalidate_fetch(query)
 	_queries = queries
 	_mutations = mutations
 	_program = program
@@ -86,9 +85,7 @@ func stop() -> void:
 	_requested = false
 	_generation += 1
 	for query: Query in _queries.values():
-		if query.loading:
-			query.last_invocation = {}
-		query.loading = false
+		_invalidate_fetch(query)
 		query.forced = false
 		_cancel_timer(query)
 	for mutation: Mutation in _mutations.values():
@@ -116,20 +113,15 @@ func refresh() -> void:
 
 
 func _refresh_one(name: String) -> void:
-	if _program.cyclic_queries.has(name):
-		return
-	var revisions := {}
-	for dependency: String in _program.query_dependencies.get(name, []):
-		var predecessor: Query = _queries[dependency]
-		if not predecessor.has_data or predecessor.loading or not predecessor.error.is_empty():
-			return
-		revisions[dependency] = predecessor.revision
 	var query: Query = _queries[name]
-	var invocation: Dictionary = _evaluate.call(query.expression, name)
+	var invocation := _invocation(name, query)
 	if invocation.is_empty():
+		if query.loading:
+			_invalidate_fetch(query)
+			changed.emit()
 		return
-	invocation.revisions = revisions
-	if query.forced or not Schema.json_equal(query.last_invocation, invocation):
+	var same_invocation := Schema.json_equal(query.last_invocation, invocation)
+	if not same_invocation or (query.forced and not query.loading):
 		query.forced = false
 		_cancel_timer(query)
 		_fetch(name, query, invocation)
@@ -137,18 +129,43 @@ func _refresh_one(name: String) -> void:
 		_schedule(name, query, invocation.interval)
 
 
+func _invocation(name: String, query: Query) -> Dictionary:
+	if _program.cyclic_queries.has(name):
+		return {}
+	var revisions := {}
+	for dependency: String in _program.query_dependencies.get(name, []):
+		var predecessor: Query = _queries[dependency]
+		if not predecessor.has_data or predecessor.loading or not predecessor.error.is_empty():
+			return {}
+		revisions[dependency] = predecessor.revision
+	var invocation: Dictionary = _evaluate.call(query.expression, name)
+	if not invocation.is_empty():
+		invocation.revisions = revisions
+	return invocation
+
+
+func _invalidate_fetch(query: Query) -> void:
+	if query.loading:
+		query.ticket += 1
+		query.loading = false
+		query.last_invocation = {}
+
+
 func _fetch(name: String, query: Query, invocation: Dictionary) -> void:
-	var generation := _generation
 	query.ticket += 1
 	var ticket := query.ticket
 	query.last_invocation = invocation
 	query.loading = true
 	query.error = {}
 	changed.emit()
-	if _generation != generation or query.ticket != ticket:
+	if _queries.get(name) != query or query.ticket != ticket:
+		return
+	# A frame listener can change the program or arguments before the call starts.
+	if _requested and not Schema.json_equal(_invocation(name, query), invocation):
+		_invalidate_fetch(query)
 		return
 	var reply := await _provider.invoke(invocation.tool, invocation.args)
-	if _generation != generation or query.ticket != ticket:
+	if _queries.get(name) != query or query.ticket != ticket:
 		return
 	query.loading = false
 	if reply.code.is_empty():
