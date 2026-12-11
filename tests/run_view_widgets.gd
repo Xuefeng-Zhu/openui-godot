@@ -176,8 +176,18 @@ submit = Button("Send", @ToAssistant("Book"))
 		and single.popup.gui_get_focus_owner().text == "28", "calendar opens on the bound date")
 	single.next.pressed.emit()
 	var march := single.month_label.text == "March 2024"
-	single.previous.pressed.emit()
-	passed += _expect(march and single.month_label.text == "February 2024", "previous and next change the month")
+	var compact_height := single.popup.size.y
+	var compact := single.days[34].visible and not single.days[35].visible and not single.days[41].visible
+	for _month: int in 6:
+		single.next.pressed.emit()
+	await process_frame
+	var expanded := single.month_label.text == "September 2024" and single.days[35].visible and single.popup.size.y > compact_height
+	for _month: int in 7:
+		single.previous.pressed.emit()
+	await process_frame
+	passed += _expect(march and compact and expanded and single.month_label.text == "February 2024"
+		and not single.days[35].visible and single.popup.size.y == compact_height,
+		"month navigation grows and shrinks the popup to match its calendar rows")
 	single.popup.hide()
 	await process_frame
 	single.pressed.emit()

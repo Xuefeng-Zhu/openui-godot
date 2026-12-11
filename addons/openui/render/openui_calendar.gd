@@ -113,13 +113,17 @@ func _refresh() -> void:
 	previous.disabled = _year == 1 and _month == 1
 	next.disabled = _year == 9999 and _month == 12
 	var last := _month_length(_year, _month)
+	var visible_slots := ceili((_first_weekday + last) / 7.0) * 7
 	for index: int in days.size():
 		var day := index - _first_weekday + 1
 		var button := days[index]
 		var available := day >= 1 and day <= last
+		button.visible = index < visible_slots
 		button.disabled = not available
 		button.text = str(day) if available else ""
 		button.set_pressed_no_signal(available and date == _iso({"year": _year, "month": _month, "day": day}))
+	if popup.visible:
+		popup.size = popup.get_contents_minimum_size()
 
 
 func _day_input(event: InputEvent, index: int) -> void:
