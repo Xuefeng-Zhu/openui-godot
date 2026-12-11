@@ -351,7 +351,7 @@ func _visit(element: Model.Element, key: String, parent: Control, scope: String,
 		item = Item.new(element.statement_id)
 		_items[key] = item
 	item.seen = _frame_number
-	if not _by_id.has(element.statement_id):
+	if element.type != Controls.LITERAL_TEXT and not _by_id.has(element.statement_id):
 		_by_id[element.statement_id] = item
 	if item.shell.get_parent() != parent:
 		if item.shell.get_parent() == null:
@@ -517,7 +517,7 @@ func _refresh_table_page() -> void:
 func _table_children(item: Item, key: String) -> void:
 	var table := item.control as Table
 	for cell: int in table.data.size():
-		var elements := Controls.elements(table.data[cell])
+		var elements := Controls.elements(table.data[cell], false)
 		if elements.is_empty():
 			continue
 		var parent := table.cell_body(cell)

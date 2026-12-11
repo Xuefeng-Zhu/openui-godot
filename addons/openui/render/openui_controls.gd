@@ -16,6 +16,7 @@ const CHARTS := ["BarChart", "LineChart", "AreaChart", "RadarChart", "Horizontal
 	"PieChart", "RadialChart", "SingleStackedBarChart", "ScatterChart"]
 const STACKS := {"Stack": "children", "Card": "children", "Buttons": "buttons"}
 const GAPS := ["none", "xs", "s", "m", "l", "xl", "2xl"]
+const LITERAL_TEXT := "#text"
 
 
 static func create(item: Item, activate: Callable, edit: Callable, open_link: Callable) -> void:
@@ -36,6 +37,8 @@ static func create(item: Item, activate: Callable, edit: Callable, open_link: Ca
 		Sections.create(item, activate, edit, open_link)
 		return
 	match kind:
+		LITERAL_TEXT:
+			item.mount(new_label())
 		"Button", "IconButton", "FollowUpItem":
 			var button := Button.new()
 			button.pressed.connect(activate)
@@ -81,6 +84,8 @@ static func update(item: Item, runtime: Runtime, load_images: bool) -> void:
 	if STACKS.has(kind):
 		_layout(item)
 	match kind:
+		LITERAL_TEXT:
+			item.control.text = props.text
 		"Button", "IconButton", "FollowUpItem":
 			var button := item.control as Button
 			button.text = str(props.get("label", props.get("text", props.get("name", ""))))
@@ -194,13 +199,15 @@ static func _layout(item: Item) -> void:
 		item.body.add_theme_constant_override("separation", gap)
 
 
-static func elements(value: Variant) -> Array:
+static func elements(value: Variant, include_text: bool = true) -> Array:
 	if value is Model.Element:
 		return [value]
+	if include_text and (value is String or value is int or value is float or value is bool):
+		return [Model.Element.new(LITERAL_TEXT, {"text": Values.string(value)}, LITERAL_TEXT)]
 	var result: Array = []
 	if value is Array:
 		for child: Variant in value:
-			result.append_array(elements(child))
+			result.append_array(elements(child, include_text))
 	return result
 
 

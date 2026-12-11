@@ -22,9 +22,10 @@ func _run() -> void:
 	var streaming := await _check_streaming()
 	streaming += await _check_animation()
 	streaming += _check_omit()
+	streaming += _check_literal_children()
 	var examples: int = await _check_examples()
 	var signatures: int = await _check_signatures()
-	var status := Suite.report("OpenUI native streaming and links", streaming, 14, 14)
+	var status := Suite.report("OpenUI native streaming and links", streaming, 15, 15)
 	var example_count: int = _library.document.promptOptions.examples.size()
 	status |= Suite.report("OpenUI bundled examples", examples, example_count, 6)
 	status |= Suite.report("OpenUI bundled native signatures", signatures, _library.components.size(), 84)
@@ -121,6 +122,25 @@ func _check_omit() -> int:
 		view.flush_pending_render()
 		passed += _expect(view.control_for("root") != null and view.control_for("missing") == null
 			and view.control_for("field") == null, "default omits unresolved slots and incomplete field")
+	view.free()
+	return passed
+
+
+func _check_literal_children() -> int:
+	var view := _mount()
+	view.push('root = Stack(["badge", null, [42, missing, false], TextContent("tail")])')
+	view.flush_pending_render()
+	var stack := view.control_for("root")
+	var texts := PackedStringArray()
+	if stack != null:
+		for shell: Node in stack.get_child(0).get_children():
+			var control := shell.get_child(1)
+			if control is Label:
+				texts.append(control.text)
+			elif control is RichTextLabel:
+				texts.append(control.get_parsed_text())
+	var passed := _expect(texts == PackedStringArray(["badge", "42", "false", "tail"]),
+		"Stack displays text, numbers and booleans in order and omits null and pending children")
 	view.free()
 	return passed
 
