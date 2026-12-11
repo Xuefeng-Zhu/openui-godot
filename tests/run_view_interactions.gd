@@ -32,6 +32,7 @@ func _run() -> void:
 		else:
 			printerr("FAIL %s\n  %s" % [case_id, "\n  ".join(failures)])
 	var signal_failures: Array[String] = await _check_submit_and_select()
+	signal_failures.append_array(await _check_query_and_mutation_validation())
 	for failure: String in signal_failures:
 		printerr("FAIL native field signals: ", failure)
 	print("OpenUI native field signals: ", "passed" if signal_failures.is_empty() else "failed")
@@ -255,6 +256,44 @@ save = Button("Save")
 		}}}
 		if events.size() != 1 or not Suite.subset(expected, events[0]):
 			failures.append("Expected one submit with both field values, got %s" % [events])
+	view.free()
+	return failures
+
+
+func _check_query_and_mutation_validation() -> Array[String]:
+	var view := _mount()
+	var calls: Array[String] = []
+	var failures: Array[String] = []
+	for tool: String in ["lookup", "save"]:
+		view.tools.register(tool, func(_args: Dictionary) -> Dictionary:
+			calls.append(tool)
+			return {})
+	view.set_response("""
+root = Stack([form])
+form = Form("settings", [name, refresh, save])
+name = Input("name", "Your name", null, { required: true })
+refresh = Button("Refresh", Action([@Run(lookup)]))
+save = Button("Save", Action([@Run(write)]))
+lookup = Query("lookup", {})
+write = Mutation("save", {})
+""")
+	await view.runtime.wait_idle()
+	var refresh := view.control_for("refresh") as Button
+	var save := view.control_for("save") as Button
+	var input := view.control_for("name") as LineEdit
+	if refresh == null or save == null or input == null:
+		failures.append("Expected Refresh, Save and a required field")
+	else:
+		refresh.pressed.emit()
+		await view.runtime.wait_idle()
+		Suite.compare(["lookup", "lookup"], calls, "query runs with blank required name", failures)
+		save.pressed.emit()
+		await view.runtime.wait_idle()
+		Suite.compare(["lookup", "lookup"], calls, "mutation blocks with blank required name", failures)
+		input.text_changed.emit("Ada")
+		save.pressed.emit()
+		await view.runtime.wait_idle()
+		Suite.compare(["lookup", "lookup", "save"], calls, "mutation runs with valid name", failures)
 	view.free()
 	return failures
 

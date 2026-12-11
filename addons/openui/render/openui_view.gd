@@ -569,7 +569,11 @@ func _validates(item: Item, plan: Variant) -> bool:
 		return false
 	if plan is Model.Action:
 		for step: Model.Step in plan.steps:
-			if step.name not in ["Set", "Reset", "OpenUrl"]:
+			if step.name == "Run":
+				var target: Dictionary = runtime.frame.statements.get(step.args[0], {})
+				if target.get("kind") == "mutation":
+					return true
+			elif step.name not in ["Set", "Reset", "OpenUrl"]:
 				return true
 		return false
 	return true
