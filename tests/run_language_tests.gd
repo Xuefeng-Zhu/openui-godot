@@ -24,7 +24,7 @@ func _run() -> void:
 		_partial_string, _partial_call, _forward_reference, _pending_duplicate, _split_boundaries,
 		_persistent_defaults, _default_library, _tool_dependencies, _stale_query, _query_cycle,
 		_mutation_in_flight, _action_capture, _form_validation, _error_signals, _nesting_limit,
-		_prune_tools_in_edit, _runtime_evaluates_once,
+		_prune_tools_in_edit, _runtime_evaluates_once, _numeric_keys,
 	]
 	var passed := 0
 	for test: Callable in tests:
@@ -34,7 +34,7 @@ func _run() -> void:
 			passed += 1
 		else:
 			printerr("FAIL %s\n  %s" % [test.get_method(), "\n  ".join(_failures)])
-	quit(Suite.report("OpenUI language tests", passed, tests.size(), 17))
+	quit(Suite.report("OpenUI language tests", passed, tests.size(), 18))
 
 
 func _expect(actual: Variant, expected: Variant, label: String) -> void:
@@ -66,6 +66,15 @@ $draft = "saved"
 	var runtime := Runtime.new(_library)
 	var before := runtime.load_source(source)
 	_expect(is_same(runtime.apply_patch("// No edits"), before), true, "statement-free patch retains runtime frame")
+
+
+func _numeric_keys() -> void:
+	var parser := Parser.new(_library)
+	var result := parser.parse('obj = {1.0: "one", 1e2: "hundred", "1.0": "quoted"}\n'
+		+ 'root = Text(obj["1"] + "/" + obj.1.0 + "/" + obj["100"] + "/" + obj.1e2 + "/" + obj["1.0"])')
+	_expect(result.summary().root, {"type": "Text", "props": {"text": "one/one/hundred/hundred/quoted"}},
+		"numeric object keys and member tokens use the canonical number string")
+	_expect(result.errors, [], "canonical and quoted keys coexist")
 
 
 func _runtime_evaluates_once() -> void:

@@ -3,6 +3,7 @@ extends RefCounted
 ## Finds stable statement boundaries and parses expressions by precedence.
 
 const Lexer = preload("openui_lexer.gd")
+const Values = preload("openui_values.gd")
 const CLOSING := {"(": ")", "[": "]", "{": "}"}
 const PRECEDENCE := {
 	"||": 1, "&&": 2, "==": 3, "!=": 3, ">": 4, "<": 4, ">=": 4, "<=": 4,
@@ -236,6 +237,8 @@ func _key(token: Lexer.Token) -> String:
 			return token.value
 		"state":
 			return str(token.value).substr(1)
-		"literal", "number":
+		"number":
+			return Values.string(token.value) if token.value != null else "?"
+		"literal":
 			return _source.substr(token.start, token.end - token.start)
 	return "?"
