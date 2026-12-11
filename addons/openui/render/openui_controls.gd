@@ -85,7 +85,8 @@ static func update(item: Item, runtime: Runtime, load_images: bool) -> void:
 		_layout(item)
 	match kind:
 		LITERAL_TEXT:
-			item.control.text = props.text
+			if item.control.text != props.text:
+				item.control.text = props.text
 		"Button", "IconButton", "FollowUpItem":
 			var button := item.control as Button
 			button.text = str(props.get("label", props.get("text", props.get("name", ""))))
@@ -193,10 +194,15 @@ static func _layout(item: Item) -> void:
 	var size: String = props.get("gap", "m")
 	var gap := Palette.metric(item.body, "gap_" + (size if size in GAPS else "m"), "OpenUILayout")
 	if item.body is FlowContainer:
-		item.body.add_theme_constant_override("h_separation", gap)
-		item.body.add_theme_constant_override("v_separation", gap)
+		_set_gap(item.body, &"h_separation", gap)
+		_set_gap(item.body, &"v_separation", gap)
 	else:
-		item.body.add_theme_constant_override("separation", gap)
+		_set_gap(item.body, &"separation", gap)
+
+
+static func _set_gap(body: Control, constant: StringName, gap: int) -> void:
+	if not body.has_theme_constant_override(constant) or body.get_theme_constant(constant) != gap:
+		body.add_theme_constant_override(constant, gap)
 
 
 static func elements(value: Variant, include_text: bool = true) -> Array:

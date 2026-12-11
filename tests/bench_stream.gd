@@ -9,6 +9,8 @@ const View = preload("../addons/openui/render/openui_view.gd")
 const WARMUP := 2
 const RUNS := 7
 const BURST_SIZE := 8
+const LABEL_COUNT := 160
+const LABEL_WINDOW := 40
 
 class ReplayTransport extends Transport:
 	var packet: Dictionary = {}
@@ -43,10 +45,22 @@ func _run() -> void:
 		chunks.size(), RUNS, Gallery.CHUNK_SIZE])
 	var normal := await _measure(chunks, false)
 	var burst := await _measure(chunks, true)
-	quit(0 if normal and burst else 1)
+	print("Large tree: %d streamed labels (%d measured runs)" % [LABEL_COUNT, RUNS])
+	var large := await _measure(_label_chunks(), false, true)
+	quit(0 if normal and burst and large else 1)
 
 
-func _measure(chunks: PackedStringArray, use_sse: bool) -> bool:
+func _label_chunks() -> PackedStringArray:
+	var ids := PackedStringArray()
+	var definitions := PackedStringArray()
+	for index: int in LABEL_COUNT:
+		var id := "label%d" % index
+		ids.append(id)
+		definitions.append('%s = TextContent("Label %d")\n' % [id, index])
+	return PackedStringArray(["root = Stack([%s])\n" % ", ".join(ids)]) + definitions
+
+
+func _measure(chunks: PackedStringArray, use_sse: bool, large_tree := false) -> bool:
 	var ingest_times: Array[float] = []
 	var render_times: Array[float] = []
 	var frame_times: Array[float] = []
@@ -112,9 +126,15 @@ func _measure(chunks: PackedStringArray, use_sse: bool) -> bool:
 			view.end()
 		var frame := view.runtime.frame
 		if not found_control or not frame.final or frame.root == null or not frame.errors.is_empty():
-			printerr("Gallery benchmark failed to render: ", frame.errors)
+			printerr("Benchmark failed to render: ", frame.errors)
 			view.free()
 			return false
+		if large_tree:
+			var last := view.control_for("label%d" % (LABEL_COUNT - 1)) as RichTextLabel
+			if frame.root.props.children.size() != LABEL_COUNT or last == null:
+				printerr("Large tree benchmark did not mount the complete response")
+				view.free()
+				return false
 		if run >= WARMUP:
 			first_controls.append(time_to_first)
 		view.free()
@@ -126,7 +146,21 @@ func _measure(chunks: PackedStringArray, use_sse: bool) -> bool:
 	_report("Reconcile per frame", render_times)
 	_report("Total per frame", frame_times)
 	_report("Total per delta (amortized within a burst)" if use_sse else "Total per delta", delta_times)
+	if large_tree:
+		_report_label_windows(frame_times, "Total")
+		_report_label_windows(render_times, "Reconcile")
 	return true
+
+
+func _report_label_windows(samples: Array[float], label: String) -> void:
+	var early: Array[float] = []
+	var late: Array[float] = []
+	for run: int in RUNS:
+		var start := run * (LABEL_COUNT + 1)
+		early.append_array(samples.slice(start + 1, start + 1 + LABEL_WINDOW))
+		late.append_array(samples.slice(start + 1 + LABEL_COUNT - LABEL_WINDOW, start + 1 + LABEL_COUNT))
+	_report("%s first %d labels" % [label, LABEL_WINDOW], early)
+	_report("%s last %d labels" % [label, LABEL_WINDOW], late)
 
 
 func _report(label: String, samples: Array[float]) -> void:

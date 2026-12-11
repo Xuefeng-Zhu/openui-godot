@@ -24,9 +24,10 @@ func _run() -> void:
 	streaming += _check_omit()
 	streaming += _check_literal_children()
 	streaming += _check_missing_operand()
+	streaming += _check_reused_text()
 	var examples: int = await _check_examples()
 	var signatures: int = await _check_signatures()
-	var status := Suite.report("OpenUI native streaming and links", streaming, 17, 17)
+	var status := Suite.report("OpenUI native streaming and links", streaming, 20, 20)
 	var example_count: int = _library.document.promptOptions.examples.size()
 	status |= Suite.report("OpenUI bundled examples", examples, example_count, 6)
 	status |= Suite.report("OpenUI bundled native signatures", signatures, _library.components.size(), 84)
@@ -159,6 +160,30 @@ func _check_missing_operand() -> int:
 		and label.get_parsed_text() == "Total: " and final.errors.size() == 1
 		and final.errors[0].code == "missing-operand" and final.errors[0].statementId == "root",
 		"final recovery keeps the Control and reports the missing right operand")
+	view.free()
+	return passed
+
+
+func _check_reused_text() -> int:
+	var view := _mount()
+	view.push('root = Stack([title, tail])\n$title = "Waiting"\ntitle = TextContent($title, "large")\n')
+	view.flush_pending_render()
+	var label := view.control_for("title") as RichTextLabel
+	view.push('tail = TextContent("Ready")\n')
+	view.end()
+	var passed := _expect(label != null and view.control_for("title") == label
+		and label.get_parsed_text() == "Waiting" and view.control_for("tail") != null,
+		"unchanged text retains its Control while a sibling mounts")
+	view.runtime.set_state("$title", "Done")
+	passed += _expect(label != null and view.control_for("title") == label and label.get_parsed_text() == "Done",
+		"evaluated text changes on the retained Control")
+	var theme := Theme.new()
+	theme.set_font_size("heading", "OpenUIText", 41)
+	theme.set_constant("gap_m", "OpenUILayout", 19)
+	view.custom_theme = theme
+	var body := view.control_for("root").get_child(0) as VBoxContainer
+	passed += _expect(label != null and "[font_size=41]" in label.text and body.get_theme_constant("separation") == 19,
+		"theme changes refresh unchanged text and layout props")
 	view.free()
 	return passed
 

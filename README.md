@@ -279,26 +279,28 @@ override a single entry, such as the `OpenUIChart` color `series_0` or the
 
 Import the project once with `godot --headless --path . --editor --import`,
 then run a suite with `godot --headless --path . --script res://tests/run_conformance.gd`.
-The workflow runs all eleven `tests/run_*.gd` scripts. They use local fixtures
-and fake transports. [Godot tests workflow](.github/workflows/test.yml)
+The workflow runs all twelve `tests/run_*.gd` scripts. They use local fixtures,
+fake transports, and loopback sockets. [Godot tests workflow](.github/workflows/test.yml)
 
 | Suite | Godot 4.3 |
 | --- | ---: |
 | OpenUI Lang 1.0 level 1 | 59/59 |
 | Final batch equality across chunk partitions | 24/24 |
 | Level 2 runtime interactions | 12/12 |
-| Language regression tests | 17/17 |
+| Language regression tests | 21/21 |
 | Level 2 native Control interactions | 12/12 |
 | Native field submission and selection | Passed |
 | Native query loading, errors, and retry | Passed |
+| Native mutation during an unrelated edit | Passed |
 | View state and stored-message round trip | Passed |
-| Retained nodes, pending placeholders, streaming animation, and Markdown links | 14/14 |
+| Retained nodes, pending placeholders, streaming animation, and Markdown links | 20/20 |
 | Streamed bundled examples | 6/6 |
 | Standalone native component signatures | 84/84 |
 | SSE client with fake transport | 15/15 |
+| SSE client over loopback sockets | 4/4 |
 | LibrarySpec prompt generation and upstream byte parity | 6/6 |
 | Editor preview replay and structured diagnostics | 8/8 |
-| Offline chat interactions, edits, scroll following, and retry | 18/18 |
+| Offline chat interactions, edits, scroll following, and retry | 19/19 |
 | Native modal overlay | 8/8 |
 | Native table | 6/6 |
 | Native date picker | 7/7 |
@@ -314,7 +316,9 @@ SSE deltas from one transport poll when there are no `delta` signal listeners.
 Listeners receive each original delta after its view frame is evaluated.
 
 Run `godot --headless --path . --script res://tests/bench_stream.gd` to time
-the recorded gallery response. On Godot 4.3 headless (Linux ARM64), seven
+the recorded gallery response and a 160-label stream. The latter reports total
+and reconciliation p50 and p95 for the first and last 40 label updates.
+In the gallery run below on Godot 4.3 headless (Linux ARM64), seven
 measured runs yielded 294 deltas of up to 38 characters in each mode. The SSE
 transport fed up to eight deltas per poll.
 

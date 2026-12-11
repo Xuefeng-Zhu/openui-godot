@@ -27,6 +27,7 @@ static func create(item: Item, open_link: Callable) -> void:
 	else:
 		item.extra.rich = rich
 		item.mount(rich)
+	rich.theme_changed.connect(func() -> void: item.extra.erase("text_props"))
 
 
 static func label() -> RichTextLabel:
@@ -42,6 +43,9 @@ static func label() -> RichTextLabel:
 
 static func update(item: Item) -> void:
 	var props := item.element.props
+	# Formatting embeds theme colors and sizes. A theme change clears the snapshot.
+	if props == item.extra.get("text_props"):
+		return
 	var kind := item.element.type
 	var text := Markdown.escape(Values.string(props.get("text", props.get("value"))))
 	var sub := Markdown.escape(Values.string(props.get("subtext")))
@@ -113,6 +117,7 @@ static func update(item: Item) -> void:
 			}.get(props.get("variant", props.get("color", "")), &"OpenUIInset")
 	if rich.text != text:
 		rich.text = text
+	item.extra.text_props = props.duplicate(true)
 
 
 static func _sized(text: String, rich: RichTextLabel, size: StringName) -> String:
