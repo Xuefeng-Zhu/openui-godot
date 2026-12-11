@@ -216,10 +216,7 @@ static func _field(value: Variant, path: String) -> Variant:
 	if path.is_empty():
 		return value
 	for key: String in path.split("."):
-		if value is Array and _integer_key.search(key) != null:
-			value = access(value, key.to_float())
-		else:
-			value = access(value, key, true)
+		value = _property(value, key)
 	return value
 
 

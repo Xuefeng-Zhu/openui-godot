@@ -25,7 +25,7 @@ func _run() -> void:
 		_persistent_defaults, _default_library, _tool_dependencies, _stale_query, _query_cycle,
 		_mutation_in_flight, _action_capture, _form_validation, _error_signals, _nesting_limit,
 		_prune_tools_in_edit, _runtime_evaluates_once, _numeric_keys, _split_marker_and_literal,
-		_each_scope, _missing_operand, _patch_empty_program,
+		_each_scope, _missing_operand, _patch_empty_program, _builtin_field_paths,
 	]
 	var passed := 0
 	for test: Callable in tests:
@@ -35,11 +35,22 @@ func _run() -> void:
 			passed += 1
 		else:
 			printerr("FAIL %s\n  %s" % [test.get_method(), "\n  ".join(_failures)])
-	quit(Suite.report("OpenUI language tests", passed, tests.size(), 22))
+	quit(Suite.report("OpenUI language tests", passed, tests.size(), 23))
 
 
 func _expect(actual: Variant, expected: Variant, label: String) -> void:
 	Suite.compare(expected, actual, label, _failures)
+
+
+func _builtin_field_paths() -> void:
+	var parser := Parser.new(_library)
+	var result := parser.parse('items = [{a:[{b:"z"}]}, {a:[{b:"v"}]}]\n'
+		+ 'root = Text("" + @Count(@Filter(items, "a.b", "==", "v")) + "/"'
+		+ ' + @Count(@Filter(items, "a.0.b", "==", "v")) + "/"'
+		+ ' + @First(@Sort(items, "a.0.b")).a[0].b + "/"'
+		+ ' + @First(@Sort(items, "a.b")).a[0].b + "/" + items[1].a.b[0])')
+	_expect(result.summary().root.props.text, "0/1/v/z/v",
+		"Filter and Sort traverse ordinary properties while expressions pluck array columns")
 
 
 func _patch_empty_program() -> void:
