@@ -3,19 +3,11 @@ extends RefCounted
 ## JavaScript-style scalar conversions, operators, and built-in functions.
 
 const Model = preload("openui_model.gd")
+const Collation = preload("openui_collation.gd")
 const METADATA := ["__openui_loading", "__openui_refetching", "__openui_errors"]
 const UNICODE_REPLACEMENT := 0xfffd
 const NUMBER_PATTERN := "[+-]?(?:Infinity|(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?)"
 const SPACE := "\t\n\v\f\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff"
-# Godot does not expose the platform's Unicode collator. These primary weights
-# cover common Latin letters, with accent and case used as subsequent weights.
-const ACCENTS := {
-	"à": "a1", "á": "a2", "â": "a3", "ã": "a4", "ä": "a5", "å": "a6",
-	"ç": "c1", "è": "e1", "é": "e2", "ê": "e3", "ë": "e5",
-	"ì": "i1", "í": "i2", "î": "i3", "ï": "i5", "ñ": "n4",
-	"ò": "o1", "ó": "o2", "ô": "o3", "õ": "o4", "ö": "o5", "ø": "o6",
-	"ù": "u1", "ú": "u2", "û": "u3", "ü": "u5", "ý": "y2", "ÿ": "y5",
-}
 static var _number_pattern := RegEx.create_from_string("^" + NUMBER_PATTERN + "$")
 static var _float_pattern := RegEx.create_from_string("^" + NUMBER_PATTERN)
 static var _integer_key := RegEx.create_from_string("^(?:0|[1-9][0-9]*)$")
@@ -294,31 +286,18 @@ static func _sorted(items: Array, field: String, descending: bool) -> Array:
 		var numeric := NAN
 		if key is int or key is float or (key is String and not key.is_empty()):
 			numeric = number(key) if not key is String else parse_number(key)
-		decorated.append({"index": index, "numeric": numeric, "text": _collation_key(string(key))})
+		decorated.append({"index": index, "numeric": numeric, "text": Collation.key(string(key))})
 	decorated.sort_custom(func(left: Dictionary, right: Dictionary) -> bool:
 		var order: int
 		if not is_nan(left.numeric) and not is_nan(right.numeric):
 			order = int(left.numeric > right.numeric) - int(left.numeric < right.numeric)
 		else:
-			order = left.text.casecmp_to(right.text)
+			order = int(left.text > right.text) - int(left.text < right.text)
 		return left.index < right.index if order == 0 else ((order > 0) if descending else (order < 0)))
 	var result: Array = []
 	for item: Dictionary in decorated:
 		result.append(items[item.index])
 	return result
-
-
-static func _collation_key(text: String) -> String:
-	var primary := PackedStringArray()
-	var accents := PackedStringArray()
-	var casing := PackedStringArray()
-	for character: String in text:
-		var lower := character.to_lower()
-		var weight: String = ACCENTS.get(lower, lower + "0")
-		primary.append(weight.left(-1))
-		accents.append(weight.right(1))
-		casing.append("0" if lower == character else "1")
-	return "".join(primary) + "\u0001" + "".join(accents) + "\u0001" + "".join(casing)
 
 
 static func _math_map(name: String, value: Variant, decimals: float) -> Variant:

@@ -26,6 +26,7 @@ func _run() -> void:
 		_mutation_in_flight, _action_capture, _form_validation, _error_signals, _nesting_limit,
 		_prune_tools_in_edit, _runtime_evaluates_once, _numeric_keys, _split_marker_and_literal,
 		_each_scope, _missing_operand, _patch_empty_program, _builtin_field_paths, _unicode_strings,
+		_sort_collation,
 	]
 	var passed := 0
 	for test: Callable in tests:
@@ -35,7 +36,7 @@ func _run() -> void:
 			passed += 1
 		else:
 			printerr("FAIL %s\n  %s" % [test.get_method(), "\n  ".join(_failures)])
-	quit(Suite.report("OpenUI language tests", passed, tests.size(), 24))
+	quit(Suite.report("OpenUI language tests", passed, tests.size(), 25))
 
 
 func _expect(actual: Variant, expected: Variant, label: String) -> void:
@@ -66,6 +67,17 @@ func _unicode_strings() -> void:
 	for character: String in source:
 		parser.push(character)
 	_expect(parser.end().summary(), batch.summary(), "Unicode escapes survive split chunks")
+
+
+func _sort_collation() -> void:
+	var parser := Parser.new(_library)
+	# Reference order from Intl.Collator("en-US"), with canonical equivalents stable.
+	var result := parser.parse('labels = ["z", "ß", "s", "ss", "Æ", "ae", "Č", "C", "ø", "o"]\n'
+		+ 'names = [{label:"e\\u0301", id:"first"}, {label:"é", id:"second"}]\n'
+		+ 'root = Text("" + @Sort(labels, "") + "/" + @Sort(names, "label").id'
+		+ ' + "/" + @Sort(names, "label", "desc").id)')
+	_expect(result.root.props.text, "ae,Æ,C,Č,o,ø,s,ss,ß,z/first,second/first,second",
+		"en-US Latin order includes expansions and stable equivalent keys")
 
 
 func _patch_empty_program() -> void:
