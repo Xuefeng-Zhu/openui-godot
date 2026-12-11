@@ -26,7 +26,7 @@ var _response := ""
 var _prefix := ""
 var _completed: Dictionary = {}
 var _compiled: Dictionary = {}
-var _depth_exceeded := false
+var _completed_errors: Array[Dictionary] = []
 var _ended: Model.Result
 var _evaluated_end: Model.Result
 
@@ -54,7 +54,7 @@ func begin_response() -> void:
 	_prefix = ""
 	_completed.clear()
 	_compiled.clear()
-	_depth_exceeded = false
+	_completed_errors.clear()
 	_ended = null
 	_evaluated_end = null
 
@@ -75,7 +75,7 @@ func parse(source: String, evaluate_root: bool = true) -> Model.Result:
 	var prepared := _source.prepare(source)
 	var scanned := _syntax.scan(prepared)
 	var program := _build(_collect(scanned), source, not prepared.is_empty(),
-		scanned.incomplete, true, "", scanned.depth_exceeded, {})
+		scanned.incomplete, true, "", scanned.completed_errors + scanned.tail_errors, {})
 	return evaluate(program, program.defaults) if evaluate_root else program
 
 
@@ -121,14 +121,12 @@ func _advance(final: bool) -> Model.Result:
 		_prefix = ""
 		_completed.clear()
 		_compiled.clear()
-		_depth_exceeded = false
+		_completed_errors.clear()
 		offset = 0
 		suffix = prepared
 	var scanned := _syntax.scan(suffix)
 	_prefix = prepared.left(offset + scanned.consumed)
-	if scanned.depth_exceeded and scanned.consumed > 0:
-		# Only a stable syntax failure can survive subsequent chunks.
-		_depth_exceeded = _depth_exceeded or scanned.completed_depth_exceeded
+	_completed_errors.append_array(scanned.completed_errors)
 	for item: Dictionary in scanned.completed:
 		_completed[item.id] = item
 	var current := _completed.duplicate()
@@ -140,20 +138,17 @@ func _advance(final: bool) -> Model.Result:
 			if not final:
 				provisional = id
 	return _build(current, _response, not prepared.is_empty(), scanned.incomplete,
-		final, provisional, _depth_exceeded or scanned.depth_exceeded, {} if final else _compiled)
+		final, provisional, _completed_errors + scanned.tail_errors, {} if final else _compiled)
 
 
 func _build(raw: Dictionary, source: String, has_text: bool, incomplete: bool, final: bool,
-		provisional: String, depth_exceeded: bool, cache: Dictionary) -> Model.Result:
+		provisional: String, syntax_errors: Array[Dictionary], cache: Dictionary) -> Model.Result:
 	var program := Model.Result.new()
 	program.final = final
 	program.source = source
 	program.incomplete = incomplete
 	program.provisional = provisional
-	if depth_exceeded:
-		program.parser_errors.append(Diagnostic.make("parser", Diagnostic.PARSE_EXCEPTION,
-			"Program exceeds the expression nesting limit"))
-		return program
+	program.parser_errors.append_array(syntax_errors)
 	if raw.has("root"):
 		program.entry = "root"
 	elif not library.root.is_empty():
@@ -207,6 +202,8 @@ func _build(raw: Dictionary, source: String, has_text: bool, incomplete: bool, f
 			continue
 		program.parser_errors.append_array(diagnostics[name])
 	if final:
+		if raw.is_empty() and not syntax_errors.is_empty():
+			return program
 		if raw.is_empty() and has_text:
 			program.parser_errors.append(Diagnostic.make("parser", "parse-failed", "No statements in the response"))
 		elif program.entry.is_empty():

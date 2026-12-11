@@ -23,9 +23,10 @@ func _run() -> void:
 	streaming += await _check_animation()
 	streaming += _check_omit()
 	streaming += _check_literal_children()
+	streaming += _check_missing_operand()
 	var examples: int = await _check_examples()
 	var signatures: int = await _check_signatures()
-	var status := Suite.report("OpenUI native streaming and links", streaming, 15, 15)
+	var status := Suite.report("OpenUI native streaming and links", streaming, 17, 17)
 	var example_count: int = _library.document.promptOptions.examples.size()
 	status |= Suite.report("OpenUI bundled examples", examples, example_count, 6)
 	status |= Suite.report("OpenUI bundled native signatures", signatures, _library.components.size(), 84)
@@ -141,6 +142,23 @@ func _check_literal_children() -> int:
 				texts.append(control.get_parsed_text())
 	var passed := _expect(texts == PackedStringArray(["badge", "42", "false", "tail"]),
 		"Stack displays text, numbers and booleans in order and omits null and pending children")
+	view.free()
+	return passed
+
+
+func _check_missing_operand() -> int:
+	var view := _mount()
+	view.push('root = TextContent("Total: " + ')
+	view.flush_pending_render()
+	var label := view.control_for("root") as RichTextLabel
+	var passed := _expect(label != null and label.get_parsed_text() == "Total: ",
+		"streaming renders the text before a missing right operand")
+	view.push(")")
+	var final := view.end()
+	passed += _expect(label != null and view.control_for("root") == label
+		and label.get_parsed_text() == "Total: " and final.errors.size() == 1
+		and final.errors[0].code == "missing-operand" and final.errors[0].statementId == "root",
+		"final recovery keeps the Control and reports the missing right operand")
 	view.free()
 	return passed
 

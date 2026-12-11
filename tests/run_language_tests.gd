@@ -25,7 +25,7 @@ func _run() -> void:
 		_persistent_defaults, _default_library, _tool_dependencies, _stale_query, _query_cycle,
 		_mutation_in_flight, _action_capture, _form_validation, _error_signals, _nesting_limit,
 		_prune_tools_in_edit, _runtime_evaluates_once, _numeric_keys, _split_marker_and_literal,
-		_each_scope,
+		_each_scope, _missing_operand,
 	]
 	var passed := 0
 	for test: Callable in tests:
@@ -35,7 +35,7 @@ func _run() -> void:
 			passed += 1
 		else:
 			printerr("FAIL %s\n  %s" % [test.get_method(), "\n  ".join(_failures)])
-	quit(Suite.report("OpenUI language tests", passed, tests.size(), 20))
+	quit(Suite.report("OpenUI language tests", passed, tests.size(), 21))
 
 
 func _expect(actual: Variant, expected: Variant, label: String) -> void:
@@ -131,6 +131,29 @@ func _partial_call() -> void:
 	parser.end()
 	_expect(parser.push('root = Text("another response")').root.props.text, "another response",
 		"push after end")
+
+
+func _missing_operand() -> void:
+	var parser := Parser.new(_library)
+	var partial := parser.push('root = Text("Total: " + ')
+	_expect(partial.summary().root.props.text, "Total: ", "pending right operand evaluates as null")
+	_expect(partial.errors.map(func(error: Dictionary) -> String: return error.code),
+		["missing-operand"], "pending expression reports a recovery warning")
+	var resumed := parser.push('"42")')
+	_expect(resumed.summary().root.props.text, "Total: 42", "a later chunk supplies the operand")
+	_expect(resumed.errors, [], "reparsing the tail clears the warning")
+	var source := 'first = Text("Total: " + )\nroot = Stack([first, Text("next")])'
+	var batch := parser.parse(source)
+	var children: Array = batch.summary().root.props.children
+	_expect(children.map(func(child: Dictionary) -> String: return child.props.text),
+		["Total: ", "next"], "a recovered statement and its sibling both render")
+	_expect(batch.errors.size(), 1, "final recovery keeps one warning")
+	_expect(batch.errors[0].statementId, "first", "warning identifies the recovered statement")
+	_expect(batch.errors[0].severity, "warning", "recovery warning severity")
+	parser.begin_response()
+	for character: String in source:
+		parser.push(character)
+	_expect(parser.end().summary(), batch.summary(), "recovery diagnostics match across chunk partitions")
 
 
 func _forward_reference() -> void:
@@ -332,4 +355,14 @@ func _nesting_limit() -> void:
 	var parser := Parser.new(_library)
 	var parsed := parser.parse("root = " + "(".repeat(120) + "Text(\"yes\")" + ")".repeat(120))
 	_expect(parsed.errors[0].code, "parse-exception", "nesting limit reports structured error")
-	_expect(parsed.root, null, "nesting failure drops the frame")
+	_expect(parsed.root, null, "over-nested root is omitted")
+	var oversized := 'unrelated = ' + "(".repeat(100) + '"ignored"' + ")".repeat(100)
+	var source := oversized + '\nroot = Text("still here")'
+	var batch := parser.parse(source)
+	_expect(batch.summary().root, {"type": "Text", "props": {"text": "still here"}},
+		"over-nested statement preserves unrelated root")
+	_expect(batch.errors.size(), 1, "one nesting diagnostic")
+	_expect(batch.errors[0].statementId, "unrelated", "diagnostic identifies the dropped statement")
+	parser.push(oversized + "\n")
+	parser.push('root = Text("still here")')
+	_expect(parser.end().summary(), batch.summary(), "streaming keeps the same root and nesting diagnostic")

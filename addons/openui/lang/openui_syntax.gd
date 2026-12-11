@@ -4,6 +4,7 @@ extends RefCounted
 
 const Lexer = preload("openui_lexer.gd")
 const Values = preload("openui_values.gd")
+const Diagnostic = preload("openui_error.gd")
 const CLOSING := {"(": ")", "[": "]", "{": "}"}
 const PRECEDENCE := {
 	"||": 1, "&&": 2, "==": 3, "!=": 3, ">": 4, "<": 4, ">=": 4, "<=": 4,
@@ -16,8 +17,8 @@ class Scan:
 	var tail: Dictionary = {}
 	var consumed := 0
 	var incomplete := false
-	var depth_exceeded := false
-	var completed_depth_exceeded := false
+	var completed_errors: Array[Dictionary] = []
+	var tail_errors: Array[Dictionary] = []
 
 
 var _lexer := Lexer.new()
@@ -27,6 +28,7 @@ var _unprefixed: Dictionary
 var _index := 0
 var _failed := false
 var _depth_exceeded := false
+var _missing_operand := ""
 var _non_space := RegEx.create_from_string("\\S")
 
 
@@ -41,7 +43,6 @@ func scan(source: String) -> Scan:
 	var brackets: Array[String] = []
 	var branches: Array[bool] = []
 	_source = source
-	_depth_exceeded = false
 	for token: Lexer.Token in lexed.tokens:
 		var kind := token.kind
 		if kind == "\n":
@@ -52,7 +53,7 @@ func scan(source: String) -> Scan:
 				break
 			if next.get_string() == "?":
 				continue
-			var complete := _statement(line, token.start)
+			var complete := _statement(line, token.start, result.completed_errors)
 			if not complete.is_empty():
 				result.completed.append(complete)
 			line = []
@@ -77,27 +78,31 @@ func scan(source: String) -> Scan:
 	brackets.reverse()
 	for closing: String in brackets:
 		line.append(Lexer.Token.new(closing, closing, source.length(), source.length()))
-	result.completed_depth_exceeded = _depth_exceeded
-	result.tail = _statement(line, source.length())
-	result.depth_exceeded = _depth_exceeded
+	result.tail = _statement(line, source.length(), result.tail_errors)
 	_tokens = []
 	_source = ""
 	return result
 
 
-func _statement(line: Array[Lexer.Token], end: int) -> Dictionary:
+func _statement(line: Array[Lexer.Token], end: int, errors: Array[Dictionary]) -> Dictionary:
 	if line.size() < 3 or line[0].kind not in ["name", "state"] or line[1].kind != "=":
 		return {}
 	_tokens = line
 	_index = 2
 	_failed = false
+	_depth_exceeded = false
+	_missing_operand = ""
+	var id: String = line[0].value
 	var expression := _expression(0, 0)
+	if _depth_exceeded or (not _failed and not _within_tree_limit(expression)):
+		errors.append(Diagnostic.make("parser", Diagnostic.PARSE_EXCEPTION,
+			"Statement exceeds the expression nesting limit", id))
+		return {}
 	if _failed:
 		return {}
-	if not _within_tree_limit(expression):
-		_depth_exceeded = true
-		return {}
-	var id: String = line[0].value
+	if not _missing_operand.is_empty():
+		errors.append(Diagnostic.make("parser", "missing-operand",
+			"Missing right operand for '%s'. Using null." % _missing_operand, id, "", "", "", "warning"))
 	var kind := "state" if id.begins_with("$") else "value"
 	if expression.kind == "call" and not expression.function and expression.name in ["Query", "Mutation"]:
 		kind = expression.name.to_lower()
@@ -180,8 +185,13 @@ func _expression(minimum: int, depth: int) -> Dictionary:
 			_failed = true
 			break
 		var operator := _take().kind
-		left = {"kind": "binary", "operator": operator, "left": left,
-			"right": _expression(int(PRECEDENCE[operator]) + 1, depth + 1)}
+		var right: Dictionary
+		if _peek() in ["", ")", "]", "}", ",", ":"]:
+			_missing_operand = operator
+			right = {"kind": "literal", "value": null}
+		else:
+			right = _expression(int(PRECEDENCE[operator]) + 1, depth + 1)
+		left = {"kind": "binary", "operator": operator, "left": left, "right": right}
 	if not _failed and minimum == 0 and _accept("?"):
 		var yes := _expression(0, depth + 1)
 		_expect(":")
