@@ -85,7 +85,8 @@ func end() -> Model.Result:
 
 func apply_patch(patch: String) -> Model.Result:
 	var source := _program.source if _program != null else ""
-	return load_source(parser.merge(source, patch))
+	var merged := parser.merge(source, patch)
+	return frame if frame != null and source == merged else load_source(merged)
 
 
 func start() -> Model.Result:

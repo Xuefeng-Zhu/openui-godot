@@ -61,6 +61,11 @@ $draft = "saved"
 		"keptMutation", "args", "$draft"], "edit retains reachable tools, their inputs, and state")
 	var no_root := parser.parse(parser.merge(source, "root = null"))
 	_expect(no_root.statements.size(), 11, "merge skips pruning without an explicit root")
+	for patch: String in ["# Keep the current program\n// No edits", "No changes were needed."]:
+		_expect(parser.merge(source, patch), source, "statement-free patch preserves exact source")
+	var runtime := Runtime.new(_library)
+	var before := runtime.load_source(source)
+	_expect(is_same(runtime.apply_patch("// No edits"), before), true, "statement-free patch retains runtime frame")
 
 
 func _runtime_evaluates_once() -> void:

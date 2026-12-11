@@ -147,11 +147,13 @@ func end() -> Model.Result:
 	if _editing:
 		var patch := _edit_patch
 		cancel_edit()
-		if patch.strip_edges().is_empty():
+		var source := runtime.frame.source
+		var merged := runtime.parser.merge(source, patch)
+		if source == merged:
 			return runtime.frame
-		var message := _message_parts(runtime.frame.source)
+		var message := _message_parts(source)
 		_message_metadata = {"context": message.context, "attributes": message.attributes}
-		runtime.apply_patch(patch)
+		runtime.load_source(merged)
 		return runtime.start()
 	return runtime.end()
 

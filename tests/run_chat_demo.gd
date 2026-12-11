@@ -62,6 +62,16 @@ func _run() -> void:
 	_check(inventory.control_for("filterNote") == filter and filter.text == "Mast supplies"
 		and inventory.control_for("supplies") == table and table.cell_body(1).get_child(0).text == "5"
 		and lookup_calls.is_empty(), "edit retains user input and unchanged query data without refetch")
+	var before_noop := inventory.runtime.frame
+	var source_before_noop := before_noop.source
+	var renders_before_noop := inventory._frame_number
+	var edit_started := inventory.begin_edit()
+	inventory.push("# Leave the inventory unchanged\n")
+	var after_noop := inventory.end()
+	_check(edit_started and after_noop == before_noop and after_noop.source == source_before_noop
+		and inventory._frame_number == renders_before_noop and inventory.control_for("heading") == title
+		and inventory.control_for("supplies") == table and lookup_calls.is_empty(),
+		"comment-only edit keeps exact source, Controls and query call count")
 
 	(inventory.control_for("briefing") as Button).pressed.emit()
 	await _complete_replay()
@@ -122,8 +132,8 @@ func _run() -> void:
 	_check(_ready_view(partial) and partial.control_for("supplies") is Table
 		and not _chat._retry_button.visible, "Retry completes the original request")
 
-	print("OpenUI offline chat demo: %d/18 passed" % _passed)
-	quit(0 if _passed == 18 else 1)
+	print("OpenUI offline chat demo: %d/19 passed" % _passed)
+	quit(0 if _passed == 19 else 1)
 
 
 func _complete_replay() -> void:

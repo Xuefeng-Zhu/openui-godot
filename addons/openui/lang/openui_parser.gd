@@ -81,8 +81,10 @@ func parse(source: String, evaluate_root: bool = true) -> Model.Result:
 
 ## Merges a complete edit response and prunes unreachable values and tools.
 func merge(current: String, patch: String) -> String:
-	var old := _collect(_syntax.scan(_source.prepare(current)))
 	var changed := _collect(_syntax.scan(_source.prepare(patch)))
+	if changed.is_empty():
+		return current
+	var old := _collect(_syntax.scan(_source.prepare(current)))
 	for name: String in changed:
 		var ast: Dictionary = changed[name].expression
 		if ast.kind == "literal" and ast.value == null:
