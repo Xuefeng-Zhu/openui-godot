@@ -25,7 +25,7 @@ func _run() -> void:
 		_persistent_defaults, _default_library, _tool_dependencies, _stale_query, _query_cycle,
 		_mutation_in_flight, _action_capture, _form_validation, _error_signals, _nesting_limit,
 		_prune_tools_in_edit, _runtime_evaluates_once, _numeric_keys, _split_marker_and_literal,
-		_each_scope, _missing_operand,
+		_each_scope, _missing_operand, _patch_empty_program,
 	]
 	var passed := 0
 	for test: Callable in tests:
@@ -35,11 +35,24 @@ func _run() -> void:
 			passed += 1
 		else:
 			printerr("FAIL %s\n  %s" % [test.get_method(), "\n  ".join(_failures)])
-	quit(Suite.report("OpenUI language tests", passed, tests.size(), 21))
+	quit(Suite.report("OpenUI language tests", passed, tests.size(), 22))
 
 
 func _expect(actual: Variant, expected: Variant, label: String) -> void:
 	Suite.compare(expected, actual, label, _failures)
+
+
+func _patch_empty_program() -> void:
+	var parser := Parser.new(_library)
+	# lang-core mergeStatements returns every parsed line in its original order.
+	var initial := "root = Text(orphan)\nroot = Text($draft)\n$draft = null\norphan = 7"
+	var patch := "```openui-lang\n" + initial + "\n```"
+	for base: String in ["", "# No existing statements"]:
+		_expect(parser.merge(base, patch), initial, "first patch preserves all source statements")
+	var runtime := Runtime.new(_library)
+	var frame := runtime.apply_patch(patch)
+	_expect(frame.source, initial, "first runtime edit stores the complete source")
+	_expect(frame.orphans, ["orphan"], "first runtime edit retains orphan")
 
 
 func _prune_tools_in_edit() -> void:
