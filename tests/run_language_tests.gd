@@ -24,7 +24,7 @@ func _run() -> void:
 		_partial_string, _partial_call, _forward_reference, _pending_duplicate, _split_boundaries,
 		_persistent_defaults, _default_library, _tool_dependencies, _stale_query, _query_cycle,
 		_mutation_in_flight, _action_capture, _form_validation, _error_signals, _nesting_limit,
-		_prune_tools_in_edit, _runtime_evaluates_once, _numeric_keys,
+		_prune_tools_in_edit, _runtime_evaluates_once, _numeric_keys, _split_marker_and_literal,
 	]
 	var passed := 0
 	for test: Callable in tests:
@@ -34,7 +34,7 @@ func _run() -> void:
 			passed += 1
 		else:
 			printerr("FAIL %s\n  %s" % [test.get_method(), "\n  ".join(_failures)])
-	quit(Suite.report("OpenUI language tests", passed, tests.size(), 18))
+	quit(Suite.report("OpenUI language tests", passed, tests.size(), 19))
 
 
 func _expect(actual: Variant, expected: Variant, label: String) -> void:
@@ -75,6 +75,23 @@ func _numeric_keys() -> void:
 	_expect(result.summary().root, {"type": "Text", "props": {"text": "one/one/hundred/hundred/quoted"}},
 		"numeric object keys and member tokens use the canonical number string")
 	_expect(result.errors, [], "canonical and quoted keys coexist")
+
+
+func _split_marker_and_literal() -> void:
+	var parser := Parser.new(_library)
+	for quote: String in ['"', "'"]:
+		parser.begin_response()
+		parser.push("root = Text(" + quote)
+		var literal := ""
+		for character: String in "arr]]":
+			literal += character
+			_expect(parser.push(character).summary().root.props.text, literal, "literal characters render as they arrive")
+		parser.push(quote + ")\n")
+		for character: String in "]]>openui:content?library=test\r":
+			_expect(parser.push(character).summary().root.props.text, literal, "partial marker keeps the previous root")
+		_expect(parser.push("\n").root, null, "completed marker starts a new response")
+		parser.push('root = Text("new")')
+		_expect(parser.end().summary().root.props.text, "new", "replacement content renders")
 
 
 func _runtime_evaluates_once() -> void:

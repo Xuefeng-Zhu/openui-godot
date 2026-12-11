@@ -69,28 +69,22 @@ func prepare(source: String, final: bool = true) -> String:
 
 ## Returns the last program section without storage markers or context.
 func message_content(source: String, final: bool = true) -> String:
-	# A split marker can start at the end of the current chunk.
+	var quoted_marker := -1
+	if not final and not source.ends_with("\n") and (source.ends_with("]") or "]]>" in source):
+		var marker_start := _pending_marker_start(source)
+		if marker_start >= 0:
+			if _inside_string(source.left(marker_start)):
+				quoted_marker = marker_start
+			else:
+				source = source.left(marker_start)
 	if "]]>" not in source:
-		if not final and source.ends_with("]]"):
-			return source.left(source.length() - 2)
-		if not final and (source == "]" or source.ends_with("\n]")):
-			return source.left(source.length() - 1)
 		return source
-	if not final and not source.ends_with("\n"):
-		var last_line := source.substr(source.rfind("\n") + 1)
-		if not last_line.is_empty() and (MARKER_PREFIX.begins_with(last_line) or last_line.begins_with(MARKER_PREFIX)):
-			source = source.left(source.length() - last_line.length())
-		else:
-			var marker_index := source.rfind("]]")
-			if marker_index >= 0:
-				var ending := source.substr(marker_index)
-				if "\n" not in ending and ("]]>openui:content".begins_with(ending)
-						or ending.begins_with("]]>openui:content?")):
-					source = source.left(marker_index)
 	var parts := PackedStringArray()
 	var cursor := 0
 	var include := true
 	for marker: RegExMatch in _marker.search_all(source):
+		if marker.get_start() == quoted_marker:
+			break
 		if include:
 			parts.append(source.substr(cursor, marker.get_start() - cursor).trim_suffix("\n").trim_suffix("\r"))
 		var kind := marker.get_string().substr(MARKER_PREFIX.length()).get_slice("?", 0).get_slice(" ", 0)
@@ -107,6 +101,32 @@ func message_content(source: String, final: bool = true) -> String:
 	if include and cursor < source.length():
 		parts.append(source.substr(cursor))
 	return "\n".join(parts)
+
+
+func _pending_marker_start(source: String) -> int:
+	var line_start := source.rfind("\n") + 1
+	var line := source.substr(line_start)
+	if not line.is_empty() and (MARKER_PREFIX.begins_with(line) or line.begins_with(MARKER_PREFIX)):
+		return line_start
+	var marker_start := source.rfind("]]")
+	if marker_start >= line_start:
+		var ending := source.substr(marker_start)
+		if "]]>openui:content".begins_with(ending) or ending.begins_with("]]>openui:content?"):
+			return marker_start
+	return -1
+
+
+func _inside_string(prefix: String) -> bool:
+	if "]]>" in prefix:
+		var markers := _marker.search_all(prefix)
+		if not markers.is_empty():
+			prefix = prefix.substr(markers.back().get_end())
+	var quote := ""
+	var in_program := false
+	for line: String in prefix.split("\n"):
+		in_program = in_program or _header.search(line) != null
+		quote = _line_quote(line, quote, in_program)
+	return not quote.is_empty()
 
 
 ## Reads the winning content section, its attributes, following context and end flag.
@@ -180,6 +200,11 @@ static func _decode_context(body: String) -> Variant:
 
 
 func _fence_quote(line: String, quote: String, allow: bool) -> String:
+	var ending := _line_quote(line, quote, allow)
+	return ending if ending == '"' else ""
+
+
+func _line_quote(line: String, quote: String, allow: bool) -> String:
 	if quote.is_empty() and not allow:
 		return ""
 	var index := 0
@@ -196,7 +221,7 @@ func _fence_quote(line: String, quote: String, allow: bool) -> String:
 		elif character == "#" or (character == "/" and line.substr(index, 2) == "//"):
 			break
 		index += 1
-	return quote if quote == '"' else ""
+	return quote
 
 
 func _strip_comments(source: String) -> String:
