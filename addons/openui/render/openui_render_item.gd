@@ -34,6 +34,10 @@ var field: Model.Field
 var context: ComponentContext
 var scope := ""
 var seen := 0
+var draw_index := 0
+## Number of consecutive entries in draw order, including this item, eligible for reuse.
+var reusable_span := 0
+var submitter_key := ""
 
 
 func _init(id: String) -> void:

@@ -4,6 +4,7 @@ extends SceneTree
 const Suite = preload("fixture_suite.gd")
 const View = preload("../addons/openui/render/openui_view.gd")
 const Library = preload("../addons/openui/lang/openui_library_spec.gd")
+const Model = preload("../addons/openui/lang/openui_model.gd")
 const Samples = preload("view_samples.gd")
 
 var _library: Library
@@ -25,9 +26,10 @@ func _run() -> void:
 	streaming += _check_literal_children()
 	streaming += _check_missing_operand()
 	streaming += _check_reused_text()
+	streaming += _check_equivalent_subtrees()
 	var examples: int = await _check_examples()
 	var signatures: int = await _check_signatures()
-	var status := Suite.report("OpenUI native streaming and links", streaming, 20, 20)
+	var status := Suite.report("OpenUI native streaming and links", streaming, 27, 27)
 	var example_count: int = _library.document.promptOptions.examples.size()
 	status |= Suite.report("OpenUI bundled examples", examples, example_count, 6)
 	status |= Suite.report("OpenUI bundled native signatures", signatures, _library.components.size(), 84)
@@ -184,6 +186,64 @@ func _check_reused_text() -> int:
 	var body := view.control_for("root").get_child(0) as VBoxContainer
 	passed += _expect(label != null and "[font_size=41]" in label.text and body.get_theme_constant("separation") == 19,
 		"theme changes refresh unchanged text and layout props")
+	view.free()
+	return passed
+
+
+func _check_equivalent_subtrees() -> int:
+	var view := _mount()
+	var events: Array[Dictionary] = []
+	view.action.connect(func(event: Dictionary) -> void: events.append(event))
+	view.push('''
+root = Stack($swap ? [other, card, form, tail] : [card, other, form, tail])
+card = Card([heading])
+other = Card([heading])
+heading = TextContent($title, "large")
+$title = "Stable"
+$swap = false
+form = Form("notes", buttons, [FormControl("Note", entry)])
+entry = Input("note", null, null, {required: true}, $note)
+buttons = Buttons([submit])
+submit = Button("Send")
+''')
+	view.flush_pending_render()
+	var heading := view.control_for("heading") as RichTextLabel
+	var submit := view.control_for("submit") as Button
+	var mounted_heading: Model.Element = view._by_id["heading"].element
+	view.push('tail = TextContent("New")')
+	view.flush_pending_render()
+	var current_heading: Model.Element = view.runtime.frame.root.props.children[0].props.children[0]
+	var passed := _expect(current_heading != mounted_heading and view._by_id["heading"].element == mounted_heading
+		and view.control_for("heading") == heading,
+		"an equivalent subtree skips descendant reconciliation and keeps ID lookups")
+	view.end()
+	passed += _expect(view._by_id["heading"].element != mounted_heading and not submit.disabled,
+		"finalization refreshes retained Controls")
+	var entry := view.control_for("entry") as LineEdit
+	var mounted_submit: Model.Element = view._by_id["submit"].element
+	entry.text_submitted.emit(entry.text)
+	passed += _expect(events.is_empty() and not view.runtime.field_errors("notes").is_empty(),
+		"a cached submitter still validates registered fields")
+	view.runtime.set_state("$note", "Ada")
+	entry.text_submitted.emit(entry.text)
+	var expected := {"formName": "notes", "formState": {"notes": {"note": {"value": "Ada", "componentType": "input"}}}}
+	passed += _expect(view._by_id["submit"].element == mounted_submit and entry.text == "Ada"
+		and events.size() == 1 and Suite.subset(expected, events[0]),
+		"live fields and cached submitters keep scoped submission working")
+	var theme := Theme.new()
+	theme.set_font_size("heading", "OpenUIText", 42)
+	view.custom_theme = theme
+	passed += _expect(view.control_for("heading") == heading and "[font_size=42]" in heading.text,
+		"theme changes invalidate cached descendant updates")
+	var other := view.control_for("other")
+	var card := view.control_for("card")
+	view.runtime.set_state("$swap", true)
+	passed += _expect(view.control_for("other") == other and card.is_ancestor_of(heading)
+		and other.is_ancestor_of(view.control_for("heading")),
+		"reordered equivalent subtrees retain Controls and return the first matching descendant")
+	view.set_response('root = Stack([tail])\ntail = TextContent("New")')
+	passed += _expect(view.control_for("heading") == null and view.control_for("submit") == null,
+		"removed subtrees clear descendant lookups")
 	view.free()
 	return passed
 

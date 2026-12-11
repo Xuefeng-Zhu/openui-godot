@@ -17,6 +17,7 @@ const Palette = preload("../theme/openui_theme.gd")
 const Markdown = preload("openui_markdown.gd")
 const Controls = preload("openui_controls.gd")
 const Table = preload("openui_table.gd")
+const LIVE_COMPONENTS := ["AccordionItem", "Callout", "Modal"]
 
 ## Receives the runtime's continue_conversation, open_url, and custom events.
 signal action(event: Dictionary)
@@ -74,6 +75,13 @@ var _by_id: Dictionary = {}
 var _fields: Dictionary = {}
 var _submitters: Dictionary = {}
 var _frame_number := 0
+var _draw_order: Array[Item] = []
+var _previous_draw_order: Array[Item] = []
+var _live_visits := 0
+var _theme_revision := 0
+var _last_render_options: Array = []
+var _last_builders: Dictionary = {}
+var _reuse_subtrees := false
 var _applying := false
 var _pushing := false
 var _pending_frame: Model.Result
@@ -89,6 +97,11 @@ func _ready() -> void:
 	if theme == null or custom_theme != null:
 		_apply_theme()
 	set_process(_pending_frame != null)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_THEME_CHANGED:
+		_theme_revision += 1
 
 
 func _apply_theme() -> void:
@@ -184,6 +197,8 @@ func _clear_response() -> void:
 	for item: Item in _items.values():
 		_remove(item)
 	_items.clear()
+	_draw_order.clear()
+	_previous_draw_order.clear()
 	_by_id.clear()
 	_fields.clear()
 	_submitters.clear()
@@ -298,6 +313,15 @@ func _clear_pending_frame() -> void:
 func _render(frame: Model.Result) -> void:
 	_applying = true
 	_frame_number += 1
+	var options := [_theme_revision, frame.final, animate, load_remote_images]
+	var builders := runtime.parser.library.custom_builders
+	_reuse_subtrees = options == _last_render_options and builders == _last_builders
+	if builders != _last_builders:
+		_last_builders = builders.duplicate()
+	_last_render_options = options
+	_previous_draw_order = _draw_order
+	_draw_order = []
+	_live_visits = 0
 	_render_errors.clear()
 	_by_id.clear()
 	_fields.clear()
@@ -311,6 +335,7 @@ func _render(frame: Model.Result) -> void:
 		if item.seen != _frame_number:
 			_remove(item)
 			_items.erase(key)
+	_previous_draw_order = []
 	_update_query_feedback()
 	_applying = false
 	runtime.report_render_errors(_render_errors)
@@ -352,10 +377,11 @@ func _visit(element: Model.Element, key: String, parent: Control, scope: String,
 	if item == null:
 		item = Item.new(element.statement_id)
 		_items[key] = item
-	item.seen = _frame_number
-	if element.type != Controls.LITERAL_TEXT and not _by_id.has(element.statement_id):
-		_by_id[element.statement_id] = item
-	if item.shell.get_parent() != parent:
+	var previous_index := item.draw_index
+	var previous_span := item.reusable_span
+	var same_parent := item.shell.get_parent() == parent
+	_record_visit(item, element)
+	if not same_parent:
 		if item.shell.get_parent() == null:
 			parent.add_child(item.shell)
 		else:
@@ -363,6 +389,21 @@ func _visit(element: Model.Element, key: String, parent: Control, scope: String,
 	var position := mini(index, parent.get_child_count() - 1)
 	if item.shell.get_index() != position:
 		parent.move_child(item.shell, position)
+	var element_scope := str(element.props.get("name", "")) if element.type == "Form" else scope
+	if _reuse_subtrees and previous_span > 0 and same_parent and item.scope == element_scope \
+			and (is_same(element, item.element) or Schema.json_equal(element, item.element)):
+		# Preserve preorder for lookups and form submitters while reusing the mounted branch.
+		_replay_submitter(item)
+		for child_index: int in range(previous_index + 1, previous_index + previous_span):
+			var child := _previous_draw_order[child_index]
+			_record_visit(child, child.element)
+			_replay_submitter(child)
+		if parent is TabContainer:
+			parent.set_tab_title(index, str(element.props.get("trigger", "…")))
+		return
+	item.reusable_span = 0
+	item.submitter_key = ""
+	var live_visits := _live_visits
 	var builders := runtime.parser.library.custom_builders
 	var previous := item.control
 	if builders.has(element.type) and element.pending and is_instance_valid(previous):
@@ -370,6 +411,7 @@ func _visit(element: Model.Element, key: String, parent: Control, scope: String,
 	var custom := builders.has(element.type)
 	if custom and not element.pending:
 		if not _update_custom(item, element, builders[element.type], key):
+			_live_visits += 1
 			if not is_instance_valid(previous):
 				item.placeholder.hide()
 				item.shell.hide()
@@ -381,11 +423,12 @@ func _visit(element: Model.Element, key: String, parent: Control, scope: String,
 	item.element = element
 	item.scope = str(element.props.get("name", "")) if element.type == "Form" else scope
 	if element.type == "Button" and not item.scope.is_empty() and element.props.get("variant", "primary") == "primary":
-		if not _submitters.has(item.scope):
-			_submitters[item.scope] = key
+		item.submitter_key = key
+		_replay_submitter(item)
 	if element.pending or element.type.is_empty():
 		item.update_placeholder(animate, theme if theme != null else Palette.create(light_theme))
 	if element.type.is_empty() or (custom and element.pending):
+		_live_visits += 1
 		item.shell.show()
 		item.placeholder.show()
 		if item.control != null:
@@ -406,6 +449,9 @@ func _visit(element: Model.Element, key: String, parent: Control, scope: String,
 		item.reveal()
 	if item.field != null:
 		_register_field(item.field, item.scope)
+	# These components have runtime or native state beyond their evaluated props.
+	if custom or item.field != null or item.control is Table or element.pending or element.type in LIVE_COMPONENTS:
+		_live_visits += 1
 	if element.type == "Modal":
 		item.control.backdrop.theme = theme
 	if custom and item.context != null:
@@ -428,6 +474,21 @@ func _visit(element: Model.Element, key: String, parent: Control, scope: String,
 		item.shell.show()
 	if parent is TabContainer:
 		parent.set_tab_title(index, str(element.props.get("trigger", "…")))
+	if _live_visits == live_visits:
+		item.reusable_span = _draw_order.size() - item.draw_index
+
+
+func _record_visit(item: Item, element: Model.Element) -> void:
+	item.seen = _frame_number
+	item.draw_index = _draw_order.size()
+	_draw_order.append(item)
+	if element.type != Controls.LITERAL_TEXT and not _by_id.has(element.statement_id):
+		_by_id[element.statement_id] = item
+
+
+func _replay_submitter(item: Item) -> void:
+	if not item.submitter_key.is_empty() and not _submitters.has(item.scope):
+		_submitters[item.scope] = item.submitter_key
 
 
 func _update_custom(item: Item, element: Model.Element, builder: Callable, key: String) -> bool:
