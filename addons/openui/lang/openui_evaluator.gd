@@ -7,6 +7,7 @@ const Diagnostic = preload("openui_error.gd")
 const Model = preload("openui_model.gd")
 const Schema = preload("openui_schema.gd")
 const Values = preload("openui_values.gd")
+const Dependencies = preload("openui_dependencies.gd")
 const MAX_DEPTH := 128
 
 var errors: Array[Dictionary] = []
@@ -20,11 +21,15 @@ var _defaults_only: bool
 var _show_pending: bool
 var _used_steps := 0
 var _limit_reported := false
+var _stream_index: Dependencies.StreamIndex
+var _depth_peak := 0
+var _tool_reads := 0
 
 
 func _init(library: Library, statements: Dictionary, state: Dictionary,
 		functions: Dictionary = {}, tool_data: Dictionary = {}, final: bool = true,
-		defaults_only: bool = false, show_pending: bool = false) -> void:
+		defaults_only: bool = false, show_pending: bool = false,
+		stream_index: Dependencies.StreamIndex = null) -> void:
 	_library = library
 	_statements = statements
 	_state = state
@@ -33,6 +38,7 @@ func _init(library: Library, statements: Dictionary, state: Dictionary,
 	_final = final
 	_defaults_only = defaults_only
 	_show_pending = show_pending and not final
+	_stream_index = stream_index if functions.is_empty() else null
 
 
 func statement(statement_id: String) -> Variant:
@@ -68,6 +74,32 @@ func _reference(name: String, ctx: Dictionary, depth: int) -> Variant:
 	if ctx.active.has(name) or not _statements.has(name):
 		return Model.OMIT
 	var target: Dictionary = _statements[name]
+	if _stream_index != null and target.kind == "value" and _stream_index.can_cache(name):
+		return _stream_reference(name, target, ctx, depth)
+	return _evaluate_reference(name, target, ctx, depth)
+
+
+func _stream_reference(name: String, target: Dictionary, ctx: Dictionary, depth: int) -> Variant:
+	var entries: Dictionary = _stream_index.values.get(name, {})
+	var pending: bool = ctx.get("pending_slot", false)
+	var cached: Dictionary = entries.get(pending, {})
+	if not cached.is_empty() and depth + cached.height < MAX_DEPTH and _used_steps + cached.steps <= 100000:
+		_used_steps += cached.steps
+		_depth_peak = maxi(_depth_peak, depth + cached.height)
+		return cached.value
+	var steps := _used_steps
+	var previous_peak := _depth_peak
+	var reads := _tool_reads
+	_depth_peak = depth
+	var result: Variant = _evaluate_reference(name, target, ctx, depth)
+	if not _limit_reported and reads == _tool_reads:
+		entries[pending] = {"value": result, "steps": _used_steps - steps, "height": _depth_peak - depth}
+		_stream_index.values[name] = entries
+	_depth_peak = maxi(_depth_peak, previous_peak)
+	return result
+
+
+func _evaluate_reference(name: String, target: Dictionary, ctx: Dictionary, depth: int) -> Variant:
 	var local := ctx.duplicate()
 	local.id = name
 	if not ctx.locals.is_empty():
@@ -76,6 +108,7 @@ func _reference(name: String, ctx: Dictionary, depth: int) -> Variant:
 	var result: Variant
 	match target.kind:
 		"query":
+			_tool_reads += 1
 			if _defaults_only:
 				result = null
 			elif _tool_data.has(name):
@@ -84,6 +117,7 @@ func _reference(name: String, ctx: Dictionary, depth: int) -> Variant:
 				var args: Array = target.expression.args
 				result = _value(args[2], local, depth + 1) if args.size() > 2 else null
 		"mutation":
+			_tool_reads += 1
 			result = null if _defaults_only else _tool_data.get(name, {"status": "idle", "data": null, "error": null})
 		_:
 			result = _value(target.expression, local, depth + 1)
@@ -93,6 +127,8 @@ func _reference(name: String, ctx: Dictionary, depth: int) -> Variant:
 
 func _value(ast: Dictionary, ctx: Dictionary, depth: int) -> Variant:
 	_used_steps += 1
+	if _stream_index != null:
+		_depth_peak = maxi(_depth_peak, depth)
 	if depth >= MAX_DEPTH or _used_steps > 100000:
 		if not _limit_reported:
 			_limit_reported = true

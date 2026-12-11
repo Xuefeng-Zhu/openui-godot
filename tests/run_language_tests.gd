@@ -1,6 +1,7 @@
 extends SceneTree
 
 const Suite = preload("fixture_suite.gd")
+const Dependencies = preload("../addons/openui/lang/openui_dependencies.gd")
 const Library = preload("../addons/openui/lang/openui_library_spec.gd")
 const Model = preload("../addons/openui/lang/openui_model.gd")
 const Parser = preload("../addons/openui/lang/openui_parser.gd")
@@ -11,6 +12,17 @@ const Tools = preload("../addons/openui/lang/openui_tool_provider.gd")
 class BatchSource extends Source:
 	func prepare_append(source: String, _chunk: String, final: bool) -> String:
 		return prepare(source, final)
+
+class UncachedParser extends Parser:
+	func _build(raw: Dictionary, source: String, has_text: bool, incomplete: bool, final: bool,
+			provisional: String, syntax_errors: Array[Dictionary], _cache: Dictionary,
+			_index: Dependencies.StreamIndex = null) -> Model.Result:
+		return super._build(raw, source, has_text, incomplete, final, provisional, syntax_errors, {})
+
+	func evaluate(program: Model.Result, state: Dictionary, tool_data: Dictionary = {},
+			tool_errors: Array[Dictionary] = []) -> Model.Result:
+		_stream_program = null
+		return super.evaluate(program, state, tool_data, tool_errors)
 
 signal release_query
 signal release_mutation
@@ -31,7 +43,7 @@ func _run() -> void:
 		_mutation_in_flight, _action_capture, _form_validation, _error_signals, _nesting_limit,
 		_prune_tools_in_edit, _runtime_evaluates_once, _numeric_keys, _split_marker_and_literal,
 		_each_scope, _missing_operand, _patch_empty_program, _builtin_field_paths, _unicode_strings,
-		_sort_collation, _incremental_source,
+		_sort_collation, _incremental_source, _stream_dependencies,
 	]
 	var passed := 0
 	for test: Callable in tests:
@@ -41,7 +53,7 @@ func _run() -> void:
 			passed += 1
 		else:
 			printerr("FAIL %s\n  %s" % [test.get_method(), "\n  ".join(_failures)])
-	quit(Suite.report("OpenUI language tests", passed, tests.size(), 26))
+	quit(Suite.report("OpenUI language tests", passed, tests.size(), 27))
 
 
 func _expect(actual: Variant, expected: Variant, label: String) -> void:
@@ -106,6 +118,32 @@ func _incremental_source() -> void:
 				_expect(actual.summary(), expected.summary(), label)
 				_expect(actual.statements, expected.statements, label + " statements")
 			_expect(parser.end().summary(), reference.end().summary(), "source parity on end")
+
+
+func _stream_dependencies() -> void:
+	var parser := Parser.new(_library)
+	var reference := UncachedParser.new(_library)
+	var names := PackedStringArray()
+	var chunks := PackedStringArray()
+	for index: int in 160:
+		names.append("label%d" % index)
+		chunks.append('label%d = Text("Label %d")\n' % [index, index])
+	chunks = PackedStringArray(["root = Stack([%s, alias, Text($draft)])\n" % ", ".join(names)]) + chunks
+	chunks.append_array(["alias = label1\n", 'label1 = Text("Redefined")\n', '$draft = "saved"\n',
+		'fetch = Query("load", input, [])\n', 'input = {name: $draft}\n', 'input = other\n',
+		'other = {name: $other}\n', 'label2 = alias\n', 'alias = label2\n'])
+	var first_label: Model.Element
+	for index: int in chunks.size():
+		var actual := parser.push(chunks[index])
+		var expected := reference.push(chunks[index])
+		var label := "dependency parity at chunk %d" % index
+		_expect(actual.summary(), expected.summary(), label)
+		_expect(actual.query_state_reads, expected.query_state_reads, label + " query state reads")
+		if index == 1:
+			first_label = actual.root.props.children[0]
+		elif index > 1:
+			_expect(is_same(actual.root.props.children[0], first_label), true, label + " unchanged label reused")
+	_expect(parser.end().summary(), reference.end().summary(), "final tree, diagnostics and state match")
 
 
 func _patch_empty_program() -> void:

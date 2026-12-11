@@ -20,6 +20,8 @@ var show_pending := false:
 		if show_pending != value:
 			show_pending = value
 			_compiled.clear()
+			_stream_index = Dependencies.StreamIndex.new()
+			_stream_program = null
 var _source := Source.new()
 var _syntax: Syntax
 var _response := ""
@@ -27,6 +29,8 @@ var _prepared := ""
 var _consumed := 0
 var _completed: Dictionary = {}
 var _compiled: Dictionary = {}
+var _stream_index := Dependencies.StreamIndex.new()
+var _stream_program: Model.Result
 var _completed_errors: Array[Dictionary] = []
 var _ended: Model.Result
 var _evaluated_end: Model.Result
@@ -57,6 +61,8 @@ func begin_response() -> void:
 	_source.begin_stream()
 	_completed.clear()
 	_compiled.clear()
+	_stream_index = Dependencies.StreamIndex.new()
+	_stream_program = null
 	_completed_errors.clear()
 	_ended = null
 	_evaluated_end = null
@@ -132,6 +138,7 @@ func _advance(final: bool, chunk: String = "") -> Model.Result:
 			or (offset > 0 and suffix.strip_edges().begins_with("?")):
 		_completed.clear()
 		_compiled.clear()
+		_stream_index = Dependencies.StreamIndex.new()
 		_completed_errors.clear()
 		offset = 0
 		suffix = prepared
@@ -149,12 +156,16 @@ func _advance(final: bool, chunk: String = "") -> Model.Result:
 			current[id] = scanned.tail
 			if not final:
 				provisional = id
-	return _build(current, _response, not prepared.is_empty(), scanned.incomplete,
-		final, provisional, _completed_errors + scanned.tail_errors, {} if final else _compiled)
+	var program := _build(current, _response, not prepared.is_empty(), scanned.incomplete,
+		final, provisional, _completed_errors + scanned.tail_errors, {} if final else _compiled,
+		null if final else _stream_index)
+	_stream_program = null if final else program
+	return program
 
 
 func _build(raw: Dictionary, source: String, has_text: bool, incomplete: bool, final: bool,
-		provisional: String, syntax_errors: Array[Dictionary], cache: Dictionary) -> Model.Result:
+		provisional: String, syntax_errors: Array[Dictionary], cache: Dictionary,
+		index: Dependencies.StreamIndex = null) -> Model.Result:
 	var program := Model.Result.new()
 	program.final = final
 	program.source = source
@@ -170,24 +181,32 @@ func _build(raw: Dictionary, source: String, has_text: bool, incomplete: bool, f
 			if statement.kind == "value" and expression.kind == "call" 					and not expression.function and expression.name == library.root:
 				program.entry = name
 				break
-	var refs := {}
+	var refs := {} if index == null else index.refs
 	var diagnostics := {}
 	var state_names := {}
 	var compiler: Compiler
+	var changed: Array[String] = []
+	if index != null:
+		for name: String in cache.keys():
+			if not raw.has(name):
+				cache.erase(name)
+				index.change(name, "", [])
+				changed.append(name)
 	for name: String in raw:
 		var statement: Dictionary = raw[name]
 		var item: Dictionary = cache.get(name, {})
-		if not is_same(item.get("raw"), statement):
+		if not is_same(item.get("raw"), statement) and (item.is_empty() or item.raw.source != statement.source):
 			if compiler == null:
 				compiler = Compiler.new(library, final, show_pending)
 			compiler.errors = []
 			item = {"raw": statement, "compiled": compiler.compile(statement),
 				"errors": compiler.errors, "references": Dependencies.references(statement.expression)}
-			if final or not is_same(_completed.get(name), statement):
-				cache.erase(name)
-			else:
+			if index != null:
 				cache[name] = item
-		refs[name] = item.references
+				index.change(name, statement.kind, item.references)
+				changed.append(name)
+		if index == null:
+			refs[name] = item.references
 		diagnostics[name] = item.errors
 		program.statements[name] = item.compiled
 		if statement.kind == "state":
@@ -195,13 +214,19 @@ func _build(raw: Dictionary, source: String, has_text: bool, incomplete: bool, f
 		for ref: String in item.references:
 			if ref.begins_with("$"):
 				state_names[ref] = true
-	var reach := Dependencies.reachable(raw, program.entry, refs)
+	if index != null:
+		index.invalidate(changed)
+	var reach := Dependencies.reachable(raw, program.entry, refs) if index == null else index.reach(raw, program.entry)
 	program.unresolved.assign(reach.unresolved.keys())
 	for name: String in raw:
 		if not program.entry.is_empty() and not reach.reached.has(name):
 			program.orphans.append(name)
 		if raw[name].kind == "query":
-			var reads := Dependencies.query_reads(raw[name].expression, raw, refs)
+			var reads: Dictionary = {} if index == null else index.reads.get(name, {})
+			if reads.is_empty():
+				reads = Dependencies.query_reads(raw[name].expression, raw, refs)
+				if index != null:
+					index.reads[name] = reads
 			program.query_dependencies[name] = reads.queries
 			program.query_state_reads[name] = reads.state
 	for cycle: Array in Dependencies.query_cycles(program.query_dependencies):
@@ -273,7 +298,7 @@ func evaluate(program: Model.Result, state: Dictionary, tool_data: Dictionary = 
 	result.parser_errors = program.parser_errors
 	result.errors = program.parser_errors.duplicate()
 	var evaluator := Evaluator.new(library, result.statements, result.state, functions,
-		tool_data, result.final, false, show_pending)
+		tool_data, result.final, false, show_pending, _stream_index if program == _stream_program else null)
 	if not result.entry.is_empty():
 		var candidate: Variant = evaluator.statement(result.entry)
 		if candidate is Model.Element:

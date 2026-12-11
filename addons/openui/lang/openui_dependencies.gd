@@ -2,6 +2,78 @@ class_name OpenUIDependencies
 extends RefCounted
 ## Tracks references, statement reachability, and query dependency cycles.
 
+class StreamIndex:
+	var kinds := {}
+	var refs := {}
+	var values := {}
+	var reads := {}
+	var _dependents := {}
+	var _acyclic := {}
+	var _reach := {}
+	var _entry := ""
+
+	func change(name: String, kind: String, targets: Array[String]) -> void:
+		var had_name := kinds.has(name)
+		var previous: Array = refs.get(name, [])
+		if not had_name or kinds[name] != kind or previous != targets:
+			if not had_name and kind == "value" and not name.begins_with("$") \
+					and targets.is_empty() and not _reach.is_empty():
+				if _reach.unresolved.erase(name):
+					_reach.reached[name] = true
+			else:
+				_reach = {}
+			for target: String in previous:
+				if _dependents.has(target):
+					_dependents[target].erase(name)
+					if _dependents[target].is_empty():
+						_dependents.erase(target)
+			for target: String in targets:
+				if not _dependents.has(target):
+					_dependents[target] = {}
+				_dependents[target][name] = true
+		if kind.is_empty():
+			kinds.erase(name)
+			refs.erase(name)
+		else:
+			kinds[name] = kind
+			refs[name] = targets
+
+	func invalidate(changes: Array[String]) -> void:
+		var pending := changes.duplicate()
+		var seen := {}
+		while not pending.is_empty():
+			var target: String = pending.pop_back()
+			if seen.has(target):
+				continue
+			seen[target] = true
+			values.erase(target)
+			reads.erase(target)
+			_acyclic.erase(target)
+			if _dependents.has(target):
+				pending.append_array(_dependents[target].keys())
+
+	func reach(statements: Dictionary, entry: String) -> Dictionary:
+		if _reach.is_empty() or entry != _entry:
+			_reach = OpenUIDependencies.reachable(statements, entry, refs)
+			_entry = entry
+		return _reach
+
+	func can_cache(name: String, active: Dictionary = {}) -> bool:
+		if _acyclic.has(name):
+			return _acyclic[name]
+		if active.has(name) or active.size() >= 128:
+			return false
+		active[name] = true
+		var safe := true
+		for target: String in refs.get(name, []):
+			if target.begins_with("$") or not can_cache(target, active):
+				safe = false
+				break
+		active.erase(name)
+		_acyclic[name] = safe
+		return safe
+
+
 static func references(expression: Dictionary) -> Array[String]:
 	var names: Array[String] = []
 	var pending: Array = [[expression, {}]]
