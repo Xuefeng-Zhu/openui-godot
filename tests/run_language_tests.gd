@@ -25,7 +25,7 @@ func _run() -> void:
 		_persistent_defaults, _default_library, _tool_dependencies, _stale_query, _query_cycle,
 		_mutation_in_flight, _action_capture, _form_validation, _error_signals, _nesting_limit,
 		_prune_tools_in_edit, _runtime_evaluates_once, _numeric_keys, _split_marker_and_literal,
-		_each_scope, _missing_operand, _patch_empty_program, _builtin_field_paths,
+		_each_scope, _missing_operand, _patch_empty_program, _builtin_field_paths, _unicode_strings,
 	]
 	var passed := 0
 	for test: Callable in tests:
@@ -35,7 +35,7 @@ func _run() -> void:
 			passed += 1
 		else:
 			printerr("FAIL %s\n  %s" % [test.get_method(), "\n  ".join(_failures)])
-	quit(Suite.report("OpenUI language tests", passed, tests.size(), 23))
+	quit(Suite.report("OpenUI language tests", passed, tests.size(), 24))
 
 
 func _expect(actual: Variant, expected: Variant, label: String) -> void:
@@ -51,6 +51,21 @@ func _builtin_field_paths() -> void:
 		+ ' + @First(@Sort(items, "a.b")).a[0].b + "/" + items[1].a.b[0])')
 	_expect(result.summary().root.props.text, "0/1/v/z/v",
 		"Filter and Sort traverse ordinary properties while expressions pluck array columns")
+
+
+func _unicode_strings() -> void:
+	var parser := Parser.new(_library)
+	# JavaScript gives the two surrogate units separate indices. Godot exposes
+	# each isolated unit and escaped NUL as U+FFFD at the String boundary.
+	var source := 'emoji = "😀é"\nescaped = "\\ud83d\\ude00\\u00e9"\nnul = "A\\u0000B"\n'
+	source += 'root = Text("" + emoji.length + "/" + emoji[0] + emoji[1] + emoji[2]'
+	source += ' + "/" + emoji[3] + "/" + (emoji == escaped) + "/" + nul + "/" + nul.length)'
+	var batch := parser.parse(source)
+	_expect(batch.root.props.text, "3/��é//true/A�B/3", "UTF-16 indices and escaped NUL fallback")
+	_expect(batch.errors, [], "escaped Unicode remains valid language input")
+	for character: String in source:
+		parser.push(character)
+	_expect(parser.end().summary(), batch.summary(), "Unicode escapes survive split chunks")
 
 
 func _patch_empty_program() -> void:

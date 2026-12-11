@@ -4,6 +4,7 @@ extends RefCounted
 
 const Model = preload("openui_model.gd")
 const METADATA := ["__openui_loading", "__openui_refetching", "__openui_errors"]
+const UNICODE_REPLACEMENT := 0xfffd
 const NUMBER_PATTERN := "[+-]?(?:Infinity|(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?)"
 const SPACE := "\t\n\v\f\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff"
 # Godot does not expose the platform's Unicode collator. These primary weights
@@ -187,14 +188,32 @@ static func _property(value: Variant, key: String) -> Variant:
 		return null
 	if value is Dictionary:
 		return value.get(key)
-	if value is Array or value is String:
-		var length: int = value.size() if value is Array else value.length()
+	if value is String:
+		return _string_property(value, key)
+	if value is Array:
+		var length: int = value.size()
 		if key == "length":
 			return length
 		if key.length() <= str(length).length() and _integer_key.search(key) != null:
 			var index := key.to_int()
 			return value[index] if index < length else null
 	return null
+
+
+static func _string_property(value: String, key: String) -> Variant:
+	var units := value.to_utf16_buffer()
+	var length := units.size() >> 1
+	if key == "length":
+		return length
+	if key.length() > str(length).length() or _integer_key.search(key) == null:
+		return null
+	var index := key.to_int()
+	if index >= length:
+		return null
+	var unit := units.decode_u16(index * 2)
+	# An indexed astral character produces a single UTF-16 surrogate. Godot's
+	# String only represents Unicode scalars, so expose U+FFFD for that unit.
+	return String.chr(UNICODE_REPLACEMENT if unit >= 0xd800 and unit <= 0xdfff else unit)
 
 
 static func access(value: Variant, key: Variant, member: bool = false) -> Variant:

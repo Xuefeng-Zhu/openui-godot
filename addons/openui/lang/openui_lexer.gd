@@ -142,6 +142,7 @@ func _string(source: String, start: int) -> Dictionary:
 					if low >= 0xdc00 and low <= 0xdfff:
 						code = 0x10000 + ((code - 0xd800) << 10) + low - 0xdc00
 						index += 6
+				# Godot String treats NUL as a terminator and rejects lone surrogates.
 				if code == 0 or (code >= 0xd800 and code <= 0xdfff):
 					code = UNICODE_REPLACEMENT
 				pieces.append(String.chr(code))
