@@ -85,7 +85,8 @@ func _check_stacks() -> int:
 	view.animate = false
 	root.add_child(view)
 	view.size = Vector2(180, 400)
-	var items := 'a = Button("A")\nb = Button("B")\nc = Button("C")'
+	# Empty labels keep font metrics from overriding the fixed test sizes.
+	var items := 'a = Button("")\nb = Button("")\nc = Button("")'
 	view.set_response('root = Stack([a, b], "row", "none", "center", "center")\n' + items)
 	var a := view.control_for("a") as Button
 	var b := view.control_for("b") as Button
