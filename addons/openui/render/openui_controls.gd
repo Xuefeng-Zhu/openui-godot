@@ -6,6 +6,7 @@ const Text = preload("openui_text.gd")
 const Tables = preload("openui_tables.gd")
 const Chart = preload("openui_chart.gd")
 const Fields = preload("openui_fields.gd")
+const StackLayout = preload("openui_stack_layout.gd")
 const Item = preload("openui_render_item.gd")
 const Model = preload("../lang/openui_model.gd")
 const Runtime = preload("../lang/openui_runtime.gd")
@@ -178,11 +179,16 @@ static func _layout(item: Item) -> void:
 	var row: bool = props.get("direction", "row" if item.element.type == "Buttons" else "column") == "row"
 	var wrap: bool = props.get("wrap", false)
 	var layout := ("row" if row else "column") + ("-wrap" if wrap else "")
+	var explicit_alignment := item.element.type == "Stack" and (props.has("align") or props.has("justify"))
+	if explicit_alignment:
+		layout = "aligned"
 	if item.extra.get("layout") != layout:
 		if item.body != null:
 			item.control.remove_child(item.body)
 			item.body.queue_free()
-		if wrap:
+		if explicit_alignment:
+			item.body = StackLayout.new()
+		elif wrap:
 			item.body = HFlowContainer.new() if row else VFlowContainer.new()
 		else:
 			item.body = HBoxContainer.new() if row else VBoxContainer.new()
@@ -193,7 +199,9 @@ static func _layout(item: Item) -> void:
 			heading(item, item.body, "caption")
 	var size: String = props.get("gap", "m")
 	var gap := Palette.metric(item.body, "gap_" + (size if size in GAPS else "m"), "OpenUILayout")
-	if item.body is FlowContainer:
+	if item.body is StackLayout:
+		item.body.configure(row, wrap, props.get("align", "stretch"), props.get("justify", "start"), gap)
+	elif item.body is FlowContainer:
 		_set_gap(item.body, &"h_separation", gap)
 		_set_gap(item.body, &"v_separation", gap)
 	else:

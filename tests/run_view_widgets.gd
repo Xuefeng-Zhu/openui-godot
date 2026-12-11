@@ -25,11 +25,13 @@ func _run() -> void:
 	var modal := await _check_modal()
 	var tables := await _check_table()
 	var dates := await _check_dates()
+	var stacks := await _check_stacks()
 	var themes := _check_themes()
 	quit(Suite.report("OpenUI native modal", modal, 8, 8)
 		| Suite.report("OpenUI native table", tables, 6, 6)
 		| Suite.report("OpenUI native calendar", dates, 7, 7)
-		| Suite.report("OpenUI themes", themes, 5, 5))
+		| Suite.report("OpenUI themes", themes, 5, 5)
+		| Suite.report("OpenUI Stack layout", stacks, 4, 4))
 
 
 func _mount() -> View:
@@ -73,6 +75,42 @@ func _check_themes() -> int:
 		and "[font_size=23]" in title.text, "clearing overrides restores the bundled values")
 	passed += _expect(not overrides.has_stylebox("panel", "PanelContainer")
 		and Palette.DARK.get_constant("width_sm", "OpenUIModal") == 360, "merging does not mutate either input")
+	view.free()
+	return passed
+
+
+func _check_stacks() -> int:
+	var passed := 0
+	var view := View.new()
+	view.animate = false
+	root.add_child(view)
+	view.size = Vector2(180, 400)
+	var items := 'a = Button("A")\nb = Button("B")\nc = Button("C")'
+	view.set_response('root = Stack([a, b], "row", "none", "center", "center")\n' + items)
+	var a := view.control_for("a") as Button
+	var b := view.control_for("b") as Button
+	a.custom_minimum_size = Vector2(40, 44)
+	b.custom_minimum_size = Vector2(60, 64)
+	await process_frame
+	await process_frame
+	passed += _expect(a.global_position.is_equal_approx(Vector2(40, 10))
+		and b.global_position.is_equal_approx(Vector2(80, 0)), "row centers fixed children on both axes")
+	view.set_response('root = Stack([a, b], "row", "none", "end", "end")\n' + items)
+	await process_frame
+	passed += _expect(view.control_for("a") == a and a.global_position.is_equal_approx(Vector2(80, 20))
+		and b.global_position.is_equal_approx(Vector2(120, 0)), "row end-aligns retained children")
+	view.set_response('root = Stack([a, b], "row", "none", "stretch", "evenly")\n' + items)
+	await process_frame
+	passed += _expect(is_equal_approx(a.size.y, 64.0) and is_equal_approx(a.global_position.x, 27.0)
+		and is_equal_approx(b.global_position.x, 93.0), "stretch and equal spaces change the actual child rectangles")
+	view.set_response('root = Stack([a, b, c], "row", "none", "end", "between", true)\n' + items)
+	var c := view.control_for("c") as Button
+	c.custom_minimum_size = Vector2(90, 44)
+	await process_frame
+	await process_frame
+	passed += _expect(a.global_position.is_equal_approx(Vector2(0, 20))
+		and b.global_position.is_equal_approx(Vector2(40, 0))
+		and c.global_position.is_equal_approx(Vector2(0, 64)), "wrapping aligns each line and maps between to start")
 	view.free()
 	return passed
 

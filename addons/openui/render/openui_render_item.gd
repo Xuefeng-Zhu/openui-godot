@@ -74,6 +74,7 @@ func reveal() -> void:
 func mount(native: Control, child_container: Control = null) -> void:
 	control = native
 	body = child_container
+	native.size_flags_vertical |= Control.SIZE_EXPAND
 	shell.add_child(native)
 
 
