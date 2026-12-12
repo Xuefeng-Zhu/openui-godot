@@ -101,6 +101,8 @@ func _call(call: Dictionary, position: bool, top: bool) -> Dictionary:
 		var mapped := _parameters(call, signature, false, custom_action)
 		_silence = previous_silence
 		if mapped.failed:
+			if custom_action:
+				return {"kind": "call", "name": "Action", "args": [], "function": false}
 			return NULL_EXPR
 		var arguments: Array[Dictionary] = []
 		for key: String in signature.properties:

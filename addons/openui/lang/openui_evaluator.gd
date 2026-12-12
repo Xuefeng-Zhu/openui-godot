@@ -296,7 +296,7 @@ func _call(ast: Dictionary, ctx: Dictionary, depth: int) -> Variant:
 		var value: Variant = _value(args[index], _at(function_context, key), depth)
 		var checked := _parameter(value, signature.properties[key], _at(function_context, key))
 		if (checked.bad and (is_action or not _final)) or (Model.omitted(checked.value) and key in signature.required):
-			return null
+			return Model.Action.new([]) if is_action else null
 		if not Model.omitted(checked.value):
 			params[key] = checked.value
 		positional.append(Values.null_if_omitted(checked.value))

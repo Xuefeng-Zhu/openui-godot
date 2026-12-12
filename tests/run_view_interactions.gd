@@ -48,6 +48,7 @@ func _run() -> void:
 			printerr("FAIL %s\n  %s" % [case_id, "\n  ".join(failures)])
 	var signal_failures: Array[String] = await _check_submit_and_select()
 	signal_failures.append_array(await _check_query_and_mutation_validation())
+	signal_failures.append_array(_check_rejected_custom_actions())
 	for failure: String in signal_failures:
 		printerr("FAIL native field signals: ", failure)
 	print("OpenUI native field signals: ", "passed" if signal_failures.is_empty() else "failed")
@@ -344,6 +345,50 @@ write = Mutation("save", {})
 		save.pressed.emit()
 		await view.runtime.wait_idle()
 		Suite.compare(["lookup", "lookup", "save"], calls, "mutation runs with valid name", failures)
+	view.free()
+	return failures
+
+
+func _check_rejected_custom_actions() -> Array[String]:
+	var failures: Array[String] = []
+	var view := View.new()
+	view.animate = false
+	var spec: Dictionary = Library.load_file().document
+	spec.schema.actions = {"CopyToClipboard": {"params": {
+		"type": "object",
+		"properties": {
+			"text": {"type": "string"},
+			"format": {"type": "string", "enum": ["plain", "markdown"], "default": "plain"},
+		},
+		"required": ["text"],
+	}}}
+	view.library = Library.new(spec)
+	root.add_child(view)
+	var events: Array[Dictionary] = []
+	view.action.connect(func(event: Dictionary) -> void: events.append(event))
+	view.set_response("""
+root = Stack([literal, invalid, dynamic, unset, composite, omitted])
+$format = "invalid"
+literal = Button("Copy", @CopyToClipboard(7))
+invalid = Button("Copy", @CopyToClipboard("text", "invalid"))
+dynamic = Button("Copy", @CopyToClipboard("text", $format))
+unset = Button("Copy", @CopyToClipboard($unset))
+composite = Button("Copy", Action([@CopyToClipboard(7)]))
+omitted = Button("Send")
+""")
+	for id: String in ["literal", "invalid", "dynamic", "unset", "composite"]:
+		var button := view.control_for(id) as Button
+		if button == null:
+			failures.append("Expected button %s to remain mounted" % id)
+		else:
+			button.pressed.emit()
+		Suite.compare([], events, "%s rejected action emits nothing" % id, failures)
+	var omitted := view.control_for("omitted") as Button
+	omitted.pressed.emit()
+	Suite.compare(["continue_conversation"],
+		events.map(func(event: Dictionary) -> String: return event.type), "omitted action event type", failures)
+	if events.size() == 1:
+		Suite.compare("Send", events[0].humanFriendlyMessage, "omitted action uses label", failures)
 	view.free()
 	return failures
 
