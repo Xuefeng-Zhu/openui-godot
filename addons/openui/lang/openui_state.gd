@@ -11,6 +11,7 @@ var changed := false
 var _written := {}
 var _defaults := {}
 var _completed := {}
+var _provisional := {}
 var _forms: Dictionary
 
 
@@ -23,10 +24,14 @@ func _init(restored: Dictionary = {}, forms: Dictionary = {}) -> void:
 
 func apply(program: Model.Result) -> void:
 	_defaults = program.defaults
+	_provisional.clear()
 	for name: String in _defaults:
 		var has_declaration: bool = program.statements.has(name) and program.statements[name].kind == "state"
 		if not _written.has(name) and (not values.has(name) or (has_declaration and not _completed.has(name))):
-			_store_variable(name, _defaults[name])
+			if program.final:
+				_store_variable(name, _defaults[name])
+			else:
+				_provisional[name] = _defaults[name]
 		if has_declaration and program.final and not _completed.has(name):
 			_completed[name] = true
 			changed = true
@@ -34,6 +39,7 @@ func apply(program: Model.Result) -> void:
 
 func write(name: String, value: Variant) -> void:
 	if name.begins_with("$"):
+		_provisional.erase(name)
 		changed = changed or not _written.has(name)
 		_written[name] = true
 		_store_variable(name, value)
@@ -51,7 +57,11 @@ func reset(names: Array) -> void:
 
 
 func read(value: Variant) -> Variant:
-	return copy_value(values.get(value.name)) if value is Model.Binding else value
+	return copy_value(_provisional.get(value.name, values.get(value.name))) if value is Model.Binding else value
+
+
+func current_values() -> Dictionary:
+	return values if _provisional.is_empty() else values.merged(_provisional, true)
 
 
 func write_field(field: Model.Field, value: Variant, scope: String) -> void:
@@ -118,6 +128,7 @@ func snapshot() -> Dictionary:
 
 func restore(data: Dictionary) -> void:
 	var previous := snapshot()
+	_provisional.clear()
 	values = data.get("values", {}).duplicate(true)
 	_forms = data.get("forms", {}).duplicate(true)
 	_written.clear()

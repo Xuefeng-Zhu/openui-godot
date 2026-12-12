@@ -27,9 +27,10 @@ func _run() -> void:
 	streaming += _check_missing_operand()
 	streaming += _check_reused_text()
 	streaming += _check_equivalent_subtrees()
+	streaming += _check_discarded_defaults()
 	var examples: int = await _check_examples()
 	var signatures: int = await _check_signatures()
-	var status := Suite.report("OpenUI native streaming and links", streaming, 27, 27)
+	var status := Suite.report("OpenUI native streaming and links", streaming, 30, 30)
 	var example_count: int = _library.document.promptOptions.examples.size()
 	status |= Suite.report("OpenUI bundled examples", examples, example_count, 6)
 	status |= Suite.report("OpenUI bundled native signatures", signatures, _library.components.size(), 84)
@@ -44,6 +45,56 @@ func _mount() -> View:
 	view.size = Vector2(1100, 700)
 	root.add_child(view)
 	return view
+
+
+func _check_discarded_defaults() -> int:
+	var prefix := '$draft = "stray"\n'
+	var fenced := '```openui-lang\nroot = TextContent("[" + $draft + "]")\n```'
+	var source := prefix + fenced
+	var batch := _mount()
+	batch.set_response(source)
+	var expected := batch.snapshot_state()
+	var batch_label := batch.control_for("root") as RichTextLabel
+	var differing := PackedStringArray()
+	for split: int in range(1, source.length()):
+		var view := _mount()
+		view.push(source.left(split))
+		view.flush_pending_render()
+		var durable: bool = view.snapshot_state().values.is_empty()
+		view.push(source.substr(split))
+		view.end()
+		var label := view.control_for("root") as RichTextLabel
+		if not durable or label == null or label.get_parsed_text() != "[]" or view.snapshot_state() != expected:
+			differing.append(str(split))
+		view.free()
+	var passed := _expect(source.length() - 1 == 73 and batch_label != null
+		and batch_label.get_parsed_text() == "[]" and differing.is_empty(),
+		"discarded prefix matches batch at all 73 splits (differing: %s)" % ", ".join(differing))
+	batch.free()
+
+	var typed := _mount()
+	typed.push(prefix + 'root = Input("draft", null, null, null, $draft)\n')
+	typed.flush_pending_render()
+	var input := typed.control_for("root") as LineEdit
+	if input != null:
+		input.text_changed.emit("typed")
+	typed.push(fenced)
+	typed.end()
+	passed += _expect(input != null and typed.snapshot_state().values == {"$draft": "typed"}
+		and (typed.control_for("root") as RichTextLabel).get_parsed_text() == "[typed]",
+		"discarded defaults preserve user-entered values")
+	typed.free()
+
+	var restored := _mount()
+	restored.restore_state({"values": {"$draft": "restored"}})
+	restored.push(prefix)
+	restored.push(fenced)
+	restored.end()
+	passed += _expect(restored.snapshot_state().values == {"$draft": "restored"}
+		and (restored.control_for("root") as RichTextLabel).get_parsed_text() == "[restored]",
+		"discarded defaults preserve restored values")
+	restored.free()
+	return passed
 
 
 func _check_streaming() -> int:

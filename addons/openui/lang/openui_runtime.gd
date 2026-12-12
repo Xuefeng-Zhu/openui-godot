@@ -254,7 +254,7 @@ func _render() -> void:
 		return
 	var errors := _tools.errors()
 	errors.append_array(_action_errors)
-	var updated := parser.evaluate(_program, _state.values, _tools.snapshot(), errors)
+	var updated := parser.evaluate(_program, _state.current_values(), _tools.snapshot(), errors)
 	frame = updated
 	frame.errors.append_array(_render_errors)
 	frame_changed.emit(updated)
