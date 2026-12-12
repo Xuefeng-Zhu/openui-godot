@@ -347,6 +347,8 @@ override a single entry, such as the `OpenUIChart` color `series_0` or the
 
 ## Conformance
 
+See [OpenUI Lang conformance](CONFORMANCE.md) for the recorded renderer and host checks.
+
 Import the project once with `godot --headless --path . --editor --import`,
 then run a suite with `godot --headless --path . --script res://tests/run_conformance.gd`.
 The workflow runs all twelve `tests/run_*.gd` scripts. They use local fixtures,
