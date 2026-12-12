@@ -6,12 +6,33 @@ const View = preload("../addons/openui/render/openui_view.gd")
 const Library = preload("../addons/openui/lang/openui_library_spec.gd")
 const Model = preload("../addons/openui/lang/openui_model.gd")
 const Samples = preload("view_samples.gd")
+const CHILD_RUN := "--streaming-test-child"
 
 var _library: Library
 
 
 func _initialize() -> void:
-	call_deferred("_run")
+	if CHILD_RUN in OS.get_cmdline_user_args():
+		call_deferred("_run")
+	else:
+		call_deferred("_run_checked")
+
+
+func _run_checked() -> void:
+	# Godot 4.3 can print script errors and still exit successfully.
+	var output: Array = []
+	var status := OS.execute(OS.get_executable_path(), ["--headless", "--path",
+		ProjectSettings.globalize_path("res://"), "--script", get_script().resource_path, "--", CHILD_RUN],
+		output, true)
+	var log_text := "".join(output)
+	print(log_text.strip_edges())
+	for raw_line: String in log_text.split("\n"):
+		var line := raw_line.strip_edges()
+		if line.begins_with("ERROR:") or line.begins_with("SCRIPT ERROR:") or line.begins_with("USER ERROR:"):
+			printerr("FAIL native streaming process logged an engine or script error")
+			quit(1)
+			return
+	quit(0 if status == 0 else 1)
 
 
 func _run() -> void:
@@ -24,6 +45,7 @@ func _run() -> void:
 	streaming += await _check_animation()
 	streaming += _check_omit()
 	streaming += _check_literal_children()
+	var nullable := _check_nullable_lists()
 	streaming += _check_missing_operand()
 	streaming += _check_reused_text()
 	streaming += _check_equivalent_subtrees()
@@ -31,6 +53,7 @@ func _run() -> void:
 	var examples: int = await _check_examples()
 	var signatures: int = await _check_signatures()
 	var status := Suite.report("OpenUI native streaming and links", streaming, 30, 30)
+	status |= Suite.report("OpenUI nullable native lists", nullable, 7, 7)
 	var example_count: int = _library.document.promptOptions.examples.size()
 	status |= Suite.report("OpenUI bundled examples", examples, example_count, 6)
 	status |= Suite.report("OpenUI bundled native signatures", signatures, _library.components.size(), 84)
@@ -198,6 +221,73 @@ func _check_literal_children() -> int:
 		"Stack displays text, numbers and booleans in order and omits null and pending children")
 	view.free()
 	return passed
+
+
+func _check_nullable_lists() -> int:
+	var cases := {
+		"TagBlock": {"source": 'TagBlock(["A",null,"B"])',
+			"prop": "tags", "native_type": "RichTextLabel", "expected": ["A", "B"]},
+		"ImageGallery": {"source": 'ImageGallery([{src:"https://example.org/a.jpg",alt:"A"},null,'
+			+ '{src:"https://example.org/b.jpg",alt:"B"}])',
+			"prop": "images", "native_type": "TextureRect", "expected": ["A", "B"]},
+		"Slider": {"source": 'Slider("score","discrete",0,10,1,[1,null,3],"Scores")',
+			"prop": "defaultValue", "native_type": "HSlider", "expected": [1.0, 3.0]},
+	}
+	var passed := 0
+	for kind: String in cases:
+		var test: Dictionary = cases[kind]
+		var view := _mount()
+		var frame := view.push('root = Stack([block,TextContent("OK")])\nblock = ' + test.source)
+		view.flush_pending_render()
+		passed += _check_nullable_frame(view, frame, kind, test, "before end")
+		frame = view.end()
+		passed += _check_nullable_frame(view, frame, kind, test, "after end")
+		if kind == "Slider":
+			var block := view.control_for("block")
+			var sliders := block.find_children("*", "HSlider", true, false) if block != null else []
+			if sliders.size() == 2:
+				var second := sliders[1] as HSlider
+				second.value = 4
+			var caption := block.get_child(0) as Label if block != null and block.get_child_count() > 0 else null
+			passed += _expect(_nullable_contents(block, "HSlider") == [1.0, 4.0]
+				and caption != null and caption.text == "Scores  1,4"
+				and view.runtime.frame.errors.is_empty(), "editing the second slider displays [1,4]")
+		view.free()
+	return passed
+
+
+func _check_nullable_frame(view: View, frame: Model.Result, kind: String, test: Dictionary, stage: String) -> int:
+	var values: Variant = null
+	if frame.root != null and not frame.root.props.children.is_empty():
+		var block: Variant = frame.root.props.children[0]
+		if block is Model.Element and block.type == kind:
+			values = block.props.get(test.prop)
+	var stack := view.control_for("root")
+	var siblings := stack.find_children("*", "RichTextLabel", true, false) if stack != null else []
+	var ok_visible := false
+	for label: RichTextLabel in siblings:
+		if label.is_visible_in_tree() and label.get_parsed_text() == "OK":
+			ok_visible = true
+			break
+	return _expect(frame.errors.is_empty() and values is Array and values.size() == 3 and values[1] == null
+		and ok_visible and _nullable_contents(view.control_for("block"), test.native_type) == test.expected,
+		"%s renders two items and the OK sibling with null preserved in the data %s" % [kind, stage])
+
+
+func _nullable_contents(block: Control, native_type: String) -> Array:
+	var contents: Array = []
+	if block != null:
+		for native: Control in block.find_children("*", native_type, true, false):
+			if not native.is_visible_in_tree():
+				contents.append(null)
+			elif native is RichTextLabel:
+				contents.append(native.get_parsed_text())
+			elif native is TextureRect:
+				var alt := native.get_child(0) as Label
+				contents.append(alt.text if alt.is_visible_in_tree() else null)
+			elif native is HSlider:
+				contents.append(native.value)
+	return contents
 
 
 func _check_missing_operand() -> int:

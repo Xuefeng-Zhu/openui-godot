@@ -146,7 +146,9 @@ static func _sliders(item: Item, value: Variant) -> void:
 	var props := item.element.props
 	var low := float(props.get("min", 0))
 	var high := maxf(low, float(props.get("max", 100)))
-	var numbers: Array = value if value is Array and not value.is_empty() else [low]
+	var numbers: Array = [low]
+	if value is Array and not value.is_empty():
+		numbers = value.filter(func(number: Variant) -> bool: return number != null)
 	var box := item.control as VBoxContainer
 	if box.get_child_count() == 0:
 		box.add_child(Label.new())

@@ -166,13 +166,17 @@ static func slots(item: Item) -> Dictionary:
 			return {"children": slides}
 		"TagBlock":
 			var tags: Array = []
-			for text: String in props.get("tags", []):
+			for text: Variant in props.get("tags", []):
+				if not text is String:
+					continue
 				tags.append(Model.Element.new("Tag", {"text": text, "size": props.get("size", "md")},
 					"%s.tag%d" % [item.element.statement_id, tags.size()]))
 			return {"tags": tags}
 		"ImageGallery":
 			var images: Array = []
-			for image: Dictionary in props.get("images", []):
+			for image: Variant in props.get("images", []):
+				if not image is Dictionary:
+					continue
 				images.append(Model.Element.new("ImageBlock", {"src": image.get("src", ""), "alt": image.get("alt", image.get("details", ""))},
 					"%s.image%d" % [item.element.statement_id, images.size()]))
 			return {"images": images}
