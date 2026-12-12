@@ -15,7 +15,7 @@ Each row records the result of a specific behavior check. Unverified means there
 | C26 | Mixed children render in order and nullable lists preserve siblings | [Native streaming](tests/run_view_streaming.gd) | Pass |
 | H1 | Native widgets honor size and styling, layout, focus, dismissal, and paging | [Widgets](tests/run_view_widgets.gd), [native streaming](tests/run_view_streaming.gd) | Pass |
 | H2 | Library extensions honor their schemas, recover from factory failures, and report setup errors | [Custom components and extensions](tests/run_custom_components.gd) | Pass |
-| H3 | CI rejects nonzero exits and engine or script errors during import and offline tests | [Test workflow](.github/workflows/test.yml), [log guard self-test](tests/test_ci_log_guard.sh) | Pass |
+| H3 | CI rejects nonzero exits and engine or script errors during import and offline tests | [Test workflow](.github/workflows/test.yml), [log guard self-test](.github/scripts/test-godot-log-guard.sh) | Pass |
 | H4 | A clean addon install renders the quickstart and the offline demo supports native interactions without credentials | [Offline chat demo](tests/run_chat_demo.gd) | Pass |
 | H5 | The host bridge handles split UTF-8, ordered deltas, replacement, retry, and complete or truncated SSE responses | [SSE client](tests/run_llm_client.gd), [loopback SSE](tests/run_llm_socket.gd), [offline retry](tests/run_chat_demo.gd) | Pass |
 

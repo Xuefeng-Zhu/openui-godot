@@ -28,7 +28,7 @@ jobs:
       - name: Import project and run offline suites
         shell: bash
         run: |
-          bash tests/test_ci_log_guard.sh
+          bash .github/scripts/test-godot-log-guard.sh
           guard=.github/scripts/check-godot.sh
           bash "$guard" godot --headless --path . --editor --import
           for suite in tests/run_*.gd; do

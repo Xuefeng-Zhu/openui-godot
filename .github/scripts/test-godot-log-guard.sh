@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-guard="$(dirname "$0")/../.github/scripts/check-godot.sh"
+guard="$(dirname "$0")/check-godot.sh"
 
 check() {
   local expected=$1 message=$2 stream=$3 command_status=$4
