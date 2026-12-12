@@ -28,12 +28,15 @@ jobs:
       - name: Import project and run offline suites
         shell: bash
         run: |
-          godot --headless --path . --editor --import 2>&1 | tee "$RUNNER_TEMP/godot-import.log"
-          if grep -Eq '^(ERROR|SCRIPT ERROR):' "$RUNNER_TEMP/godot-import.log"; then
-            exit 1
-          fi
+          bash tests/test_ci_log_guard.sh
+          guard=.github/scripts/check-godot.sh
+          bash "$guard" godot --headless --path . --editor --import
           for suite in tests/run_*.gd; do
             echo "::group::$suite"
-            timeout 90s godot --headless --path . --script "res://$suite"
+            status=0
+            bash "$guard" timeout 90s godot --headless --path . --script "res://$suite" || status=$?
             echo "::endgroup::"
+            if (( status != 0 )); then
+              exit "$status"
+            fi
           done
