@@ -211,6 +211,76 @@ factory a second argument of type `OpenUIComponentContext`.
 Registration returns a Godot `Error` and rejects invalid or occupied names.
 [Signal Ridge InventorySlot](examples/chat/inventory_slot.gd)
 
+## Add custom functions and actions
+
+Define argument validation in `spec.schema.functions` and
+`spec.schema.actions`. List each function or action's signature and
+description in `spec.functions` or `spec.actions` so the model can use it.
+Call `configure_extensions(view)` before mounting the first response and use
+the returned text as your system prompt.
+
+```gdscript
+extends Node
+
+func configure_extensions(view: OpenUIView) -> String:
+	var spec := OpenUILibrary.new().document
+	spec.schema.functions = {
+		"Percent": {
+			"params": {
+				"type": "object",
+				"properties": {
+					"value": {"type": "number"},
+					"digits": {"type": "integer", "minimum": 0, "maximum": 3, "default": 1},
+				},
+				"required": ["value"],
+			},
+			"returns": {"type": "string"},
+		},
+	}
+	spec.schema.actions = {
+		"CopyToClipboard": {"params": {
+			"type": "object",
+			"properties": {
+				"text": {"type": "string"},
+				"format": {"type": "string", "enum": ["plain", "markdown"], "default": "plain"},
+			},
+			"required": ["text"],
+		}},
+	}
+	spec.functions = {"Percent": {
+		"signature": "Percent(value: number, digits?: number) -> string",
+		"description": "Format a ratio as a percentage.",
+	}}
+	spec.actions = {"CopyToClipboard": {
+		"signature": 'CopyToClipboard(text: string, format?: "plain" | "markdown")',
+		"description": "Copy text in the given format to the clipboard.",
+	}}
+	view.library = OpenUILibrary.new(spec)
+	view.functions["Percent"] = _percent
+	view.action.connect(_on_openui_action)
+	return OpenUIPrompt.generate(view.library)
+
+func _percent(params: Dictionary) -> String:
+	return "%.*f%%" % [int(params.digits), float(params.value) * 100.0]
+
+func _on_openui_action(event: Dictionary) -> void:
+	if event.type == "CopyToClipboard":
+		DisplayServer.clipboard_set(event.params.text)
+```
+
+```openui-lang
+root = Stack([result, copy])
+result = TextContent(@Percent(0.35))
+copy = Button("Copy", @CopyToClipboard("35.0%"))
+```
+
+`@Percent(0.35)` renders `35.0%` with the default precision. Clicking
+**Copy** emits `CopyToClipboard` with `params.text` set to `"35.0%"` and
+`params.format` set to `"plain"`. The handler copies the text as supplied,
+which can also contain Markdown when `format` is `"markdown"`.
+Invalid arguments such as `@Percent("35")` produce a diagnostic.
+Clicking a button whose action is `@CopyToClipboard(35)` emits no event.
+
 ## Save and reopen a response
 
 Use `view.snapshot_state()` to copy mutable variables and scoped field values.
@@ -287,13 +357,15 @@ fake transports, and loopback sockets. [Godot tests workflow](.github/workflows/
 | OpenUI Lang 1.0 level 1 | 59/59 |
 | Final batch equality across chunk partitions | 24/24 |
 | Level 2 runtime interactions | 12/12 |
-| Language regression tests | 21/21 |
+| Language regression tests | 30/30 |
 | Level 2 native Control interactions | 12/12 |
-| Native field submission and selection | Passed |
-| Native query loading, errors, and retry | Passed |
+| Native field submission, selection, and rejected actions | Passed |
+| Growing state names and event payloads | Passed |
+| Native query loading, errors, retry, and edits | Passed |
 | Native mutation during an unrelated edit | Passed |
+| Published ticket tracker mutation failure | Passed |
 | View state and stored-message round trip | Passed |
-| Retained nodes, pending placeholders, streaming animation, and Markdown links | 20/20 |
+| Native streaming, discarded defaults, and Markdown links | 30/30 |
 | Streamed bundled examples | 6/6 |
 | Standalone native component signatures | 84/84 |
 | SSE client with fake transport | 15/15 |
@@ -302,10 +374,12 @@ fake transports, and loopback sockets. [Godot tests workflow](.github/workflows/
 | Editor preview replay and structured diagnostics | 8/8 |
 | Offline chat interactions, edits, scroll following, and retry | 19/19 |
 | Native modal overlay | 8/8 |
+| Native Callout auto-dismiss | 3/3 |
 | Native table | 6/6 |
 | Native date picker | 7/7 |
-| Custom component registration, factory recovery, and context | 24/24 |
+| Custom components, functions, and actions | 35/35 |
 | Bundled themes and custom overrides | 5/5 |
+| Native Stack layout | 4/4 |
 
 ### Streaming benchmark
 

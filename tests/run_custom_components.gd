@@ -112,8 +112,58 @@ func _run() -> void:
 		"invalid required props never reach the factory")
 	_check_factory_recovery(view)
 	await _check_context(view)
-	print("OpenUI custom components: %d/28 passed" % _passed)
-	quit(0 if _passed == 28 else 1)
+	_check_readme_extensions()
+	print("OpenUI custom components and extensions: %d/35 passed" % _passed)
+	quit(0 if _passed == 35 else 1)
+
+
+func _check_readme_extensions() -> void:
+	var readme := FileAccess.get_file_as_string("res://README.md")
+	var section := readme.split("## Add custom functions and actions\n", true, 1)
+	var snippet := GDScript.new()
+	snippet.source_code = section[1].get_slice("```gdscript\n", 1).get_slice("```", 0) if section.size() == 2 else ""
+	var status := snippet.reload()
+	_check(status == OK and snippet.can_instantiate(), "compile the README extension example")
+	if status != OK or not snippet.can_instantiate():
+		return
+	var host: Node = snippet.new()
+	var view := View.new()
+	view.animate = false
+	host.add_child(view)
+	root.add_child(host)
+	var prompt: String = host.configure_extensions(view)
+	_check(view.library.load_error.is_empty() and view.functions.has("Percent")
+		and view.library.actions.has("CopyToClipboard"), "register the documented extensions")
+	_check("@Percent(value: number, digits?: number) -> string" in prompt
+		and '@CopyToClipboard(text: string, format?: "plain" | "markdown")' in prompt,
+		"advertise both extension signatures")
+	var events: Array[Dictionary] = []
+	view.action.connect(func(event: Dictionary) -> void: events.append(event))
+	var example := section[1].get_slice("```openui-lang\n", 1).get_slice("```", 0)
+	var frame := view.set_response(example)
+	var output := view.control_for("result") as RichTextLabel
+	_check(frame.errors.is_empty() and output != null and output.get_parsed_text() == "35.0%",
+		"run the documented percentage with default precision")
+	(view.control_for("copy") as Button).pressed.emit()
+	_check(events.size() == 1 and events[0].type == "CopyToClipboard"
+		and events[0].params == {"text": "35.0%", "format": "plain"},
+		"emit the documented clipboard event with default format")
+	events.clear()
+	frame = view.set_response("""
+root = Stack([precise, badPercent, badCopy])
+precise = TextContent(@Percent(0.7413, 2))
+badPercent = TextContent("Bad ratio: " + @Percent("35"))
+badCopy = Button("Copy", @CopyToClipboard(35))
+""")
+	var precise := view.control_for("precise") as RichTextLabel
+	_check(precise != null and precise.get_parsed_text() == "74.13%" and frame.errors.any(
+		func(error: Dictionary) -> bool: return error.get("statementId") == "badPercent" and error.code == "type-mismatch"),
+		"accept explicit precision and diagnose invalid function arguments")
+	(view.control_for("badCopy") as Button).pressed.emit()
+	_check(events.is_empty() and frame.errors.any(
+		func(error: Dictionary) -> bool: return error.get("statementId") == "badCopy" and error.code == "type-mismatch"),
+		"reject invalid action arguments without emitting an event")
+	host.free()
 
 
 func _check_context(view: View) -> void:
