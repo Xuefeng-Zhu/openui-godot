@@ -252,7 +252,7 @@ func snapshot() -> Dictionary:
 	for name: String in _mutations:
 		var mutation: Mutation = _mutations[name]
 		result[name] = {"status": mutation.status, "data": State.copy_value(mutation.data),
-			"error": mutation.error.duplicate() if not mutation.error.is_empty() else null}
+			"error": mutation.error.get("message")}
 	return result
 
 

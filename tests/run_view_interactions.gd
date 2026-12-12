@@ -7,6 +7,21 @@ const View = preload("../addons/openui/render/openui_view.gd")
 const Provider = preload("../addons/openui/lang/openui_tool_provider.gd")
 const Source = preload("../addons/openui/lang/openui_source.gd")
 
+# https://www.openui.com/docs/openui-lang/queries-mutations#complete-example
+const TICKETS := """
+root = Stack([CardHeader("Tickets"), form, createError, tbl])
+$title = ""
+$priority = "medium"
+tickets = Query("list_tickets", {}, {rows: []})
+createResult = Mutation("create_ticket", {title: $title, priority: $priority})
+form = Form("create", Buttons([submitBtn]), [titleField, priorityField])
+titleField = FormControl("Title", Input("title", "Ticket title", "text", {required: true}, $title))
+priorityField = FormControl("Priority", Select("priority", [SelectItem("low", "Low"), SelectItem("medium", "Medium"), SelectItem("high", "High")], null, null, $priority))
+submitBtn = Button("Create", Action([@Run(createResult), @Run(tickets), @Reset($title, $priority)]), "primary")
+createError = createResult.status == "error" ? Callout("error", "Could not create the ticket", createResult.error) : null
+tbl = Table([Col("Title", tickets.rows.title), Col("Priority", tickets.rows.priority)])
+"""
+
 signal query_replied(result: Variant)
 signal mutation_replied(result: Variant)
 
@@ -45,13 +60,17 @@ func _run() -> void:
 	for failure: String in mutation_failures:
 		printerr("FAIL mutation during edit: ", failure)
 	print("OpenUI native mutation during edit: ", "passed" if mutation_failures.is_empty() else "failed")
+	var ticket_failures := await _check_ticket_mutation_failure()
+	for failure: String in ticket_failures:
+		printerr("FAIL ticket mutation feedback: ", failure)
+	print("OpenUI ticket mutation feedback: ", "passed" if ticket_failures.is_empty() else "failed")
 	var storage_failures := _check_storage()
 	for failure: String in storage_failures:
 		printerr("FAIL state and message storage: ", failure)
 	print("OpenUI view state and stored messages: ", "passed" if storage_failures.is_empty() else "failed")
 	var status := Suite.report("OpenUI 1.0 level 2 (native Controls)", passed, cases.size(), 12)
 	quit(status if signal_failures.is_empty() and query_failures.is_empty()
-		and mutation_failures.is_empty() and storage_failures.is_empty() else 1)
+		and mutation_failures.is_empty() and ticket_failures.is_empty() and storage_failures.is_empty() else 1)
 
 
 func _mount() -> View:
@@ -325,6 +344,47 @@ write = Mutation("save", {})
 		save.pressed.emit()
 		await view.runtime.wait_idle()
 		Suite.compare(["lookup", "lookup", "save"], calls, "mutation runs with valid name", failures)
+	view.free()
+	return failures
+
+
+func _check_ticket_mutation_failure() -> Array[String]:
+	var failures: Array[String] = []
+	var view := View.new()
+	view.animate = false
+	root.add_child(view)
+	var calls: Array[Dictionary] = []
+	var diagnostics: Array[Dictionary] = []
+	view.errors_changed.connect(func(errors: Array[Dictionary]) -> void: diagnostics.assign(errors))
+	view.tools.register("list_tickets", func(args: Dictionary) -> Dictionary:
+		calls.append({"tool": "list", "args": args})
+		return {"rows": []})
+	view.tools.register("create_ticket", func(args: Dictionary) -> Variant:
+		calls.append({"tool": "create", "args": args})
+		return Provider.failure("Queue full", "tool-error", "Try again later"))
+	view.set_response(TICKETS)
+	await view.runtime.wait_idle()
+	var title := view.control_for("titleField").find_children("*", "LineEdit", true, false).front() as LineEdit
+	title.text = "Draft ticket"
+	title.text_changed.emit(title.text)
+	view.runtime.set_state("$priority", "high")
+	var submit := view.control_for("submitBtn") as Button
+	submit.pressed.emit()
+	await view.runtime.wait_idle()
+
+	var callout := view.control_for("createError.0") as PanelContainer
+	var description := callout.get_child(0) as RichTextLabel if callout != null else null
+	Suite.compare("Could not create the ticket\nQueue full", description.get_parsed_text() if description else null,
+		"published ticket Callout renders the failure message", failures)
+	Suite.compare([{"tool": "list", "args": {}},
+		{"tool": "create", "args": {"title": "Draft ticket", "priority": "high"}}],
+		calls, "failed mutation stops before query refresh", failures)
+	Suite.compare("Draft ticket", title.text, "failed mutation keeps the visible draft", failures)
+	Suite.compare("high", view.snapshot_state().values.get("$priority"), "failed mutation keeps priority", failures)
+	var expected := {"source": "mutation", "code": "tool-error", "message": "Queue full",
+		"statementId": "createResult", "toolName": "create_ticket", "hint": "Try again later"}
+	if diagnostics.size() != 1 or not Suite.subset(expected, diagnostics.front()):
+		failures.append("Expected only the structured mutation diagnostic, got %s" % [diagnostics])
 	view.free()
 	return failures
 
