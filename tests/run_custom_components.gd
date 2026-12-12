@@ -113,8 +113,45 @@ func _run() -> void:
 	_check_factory_recovery(view)
 	await _check_context(view)
 	_check_readme_extensions()
-	print("OpenUI custom components and extensions: %d/35 passed" % _passed)
-	quit(0 if _passed == 35 else 1)
+	_check_library_setup()
+	print("OpenUI custom components and extensions: %d/39 passed" % _passed)
+	quit(0 if _passed == 39 else 1)
+
+
+func _check_library_setup() -> void:
+	var view := View.new()
+	view.animate = false
+	root.add_child(view)
+	var changes: Array[Array] = []
+	view.errors_changed.connect(func(errors: Array[Dictionary]) -> void: changes.append(errors))
+	var source := 'root = TextContent("Hello")'
+	var missing := "res://tests/fixtures/missing-library-spec.json"
+	var directory := "res://tests/fixtures/"
+	# The directory exists but cannot be read as a spec file.
+	var directory_file := FileAccess.open(directory, FileAccess.READ)
+	var directory_cause := error_string(FileAccess.get_open_error())
+	for expectation: Array in [
+		[missing, "Cannot read LibrarySpec %s: %s" % [missing, error_string(ERR_FILE_NOT_FOUND)]],
+		[directory, "Cannot read LibrarySpec %s: %s" % [directory, directory_cause]],
+		["res://project.godot", "res://project.godot: Invalid LibrarySpec JSON at line"],
+	]:
+		view.reset()
+		changes.clear()
+		view.library = Library.load_file(expectation[0])
+		var frame := view.set_response(source)
+		var setup_errors := frame.errors.filter(func(error: Dictionary) -> bool:
+			return error.code == "library-load-error")
+		_check(directory_file == null and setup_errors.size() == 1
+			and setup_errors[0].message.begins_with(expectation[1]) and changes == [frame.errors],
+			"LibrarySpec path and cause reach both the frame and host signal for " + expectation[0])
+	view.reset()
+	changes.clear()
+	view.library = null
+	var frame := view.set_response(source)
+	var hello := view.control_for("root") as RichTextLabel
+	_check(frame.errors.is_empty() and changes.is_empty() and hello != null and hello.get_parsed_text() == "Hello",
+		"a clean library setup renders Hello without diagnostics")
+	view.free()
 
 
 func _check_readme_extensions() -> void:

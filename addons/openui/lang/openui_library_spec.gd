@@ -131,22 +131,35 @@ func register_component(name: String, props_schema: Dictionary, builder: Callabl
 static func load_file(path: String = DEFAULT_PATH) -> RefCounted:
 	var script: Script = load("res://addons/openui/lang/openui_library_spec.gd")
 	var file := FileAccess.open(path, FileAccess.READ)
+	var cause: String
 	if file == null:
-		var fallback: RefCounted = script.new()
-		fallback.load_error = "Cannot read LibrarySpec %s: %s" % [path, error_string(FileAccess.get_open_error())]
-		return fallback
-	return from_json(file.get_as_text())
+		cause = error_string(FileAccess.get_open_error())
+	else:
+		var length := file.get_length()
+		var bytes := file.get_buffer(length)
+		if bytes.size() == length:
+			var spec := from_json(bytes.get_string_from_utf8())
+			if not spec.load_error.is_empty():
+				spec.load_error = "%s: %s" % [path, spec.load_error]
+			return spec
+		cause = "Read %d of %d bytes" % [bytes.size(), length]
+	var fallback: RefCounted = script.new()
+	fallback.load_error = "Cannot read LibrarySpec %s: %s" % [path, cause]
+	return fallback
 
 
 static func from_json(source: String) -> RefCounted:
 	var script: Script = load("res://addons/openui/lang/openui_library_spec.gd")
 	var decoder := JSON.new()
 	var status := decoder.parse(source)
-	if status != OK or not decoder.data is Dictionary or not decoder.data.get("schema") is Dictionary:
-		var fallback: RefCounted = script.new()
+	if status == OK and decoder.data is Dictionary and decoder.data.get("schema") is Dictionary:
+		return script.new(decoder.data)
+	var fallback: RefCounted = script.new()
+	if status != OK:
 		fallback.load_error = "Invalid LibrarySpec JSON at line %d: %s" % [decoder.get_error_line(), decoder.get_error_message()]
-		return fallback
-	return script.new(decoder.data)
+	else:
+		fallback.load_error = "LibrarySpec must contain a schema object"
+	return fallback
 
 
 func unprefixed() -> Dictionary:
