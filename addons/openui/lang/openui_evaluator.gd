@@ -22,6 +22,7 @@ var _show_pending: bool
 var _used_steps := 0
 var _limit_reported := false
 var _stream_index: Dependencies.StreamIndex
+var _used_elements := {}
 var _depth_peak := 0
 var _tool_reads := 0
 
@@ -86,15 +87,31 @@ func _stream_reference(name: String, target: Dictionary, ctx: Dictionary, depth:
 	if not cached.is_empty() and depth + cached.height < MAX_DEPTH and _used_steps + cached.steps <= 100000:
 		_used_steps += cached.steps
 		_depth_peak = maxi(_depth_peak, depth + cached.height)
+		if cached.value is Model.Element:
+			# Component props are opaque to expressions. Reuse their evaluation,
+			# and share the cached instance across frames, at most once per evaluation.
+			var element: Model.Element = cached.value
+			var id := element.get_instance_id()
+			if not _used_elements.has(id):
+				_used_elements[id] = true
+				return element
+			var instance := Model.Element.new(element.type, element.props, element.statement_id, element.named)
+			instance.pending = element.pending
+			return instance
 		return cached.value
 	var steps := _used_steps
 	var previous_peak := _depth_peak
 	var reads := _tool_reads
 	_depth_peak = depth
 	var result: Variant = _evaluate_reference(name, target, ctx, depth)
-	if not _limit_reported and reads == _tool_reads:
+	# Arrays and objects may expose nested identities through indexing or loop
+	# locals. Evaluate them again to preserve sharing within each evaluation.
+	var cacheable := not (result is Array or result is Dictionary or (result is Object and not result is Model.Element))
+	if cacheable and not _limit_reported and reads == _tool_reads:
 		entries[pending] = {"value": result, "steps": _used_steps - steps, "height": _depth_peak - depth}
 		_stream_index.values[name] = entries
+		if result is Model.Element:
+			_used_elements[result.get_instance_id()] = true
 	_depth_peak = maxi(_depth_peak, previous_peak)
 	return result
 

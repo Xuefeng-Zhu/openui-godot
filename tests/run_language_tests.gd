@@ -43,7 +43,7 @@ func _run() -> void:
 		_mutation_in_flight, _action_capture, _form_validation, _error_signals, _nesting_limit,
 		_prune_tools_in_edit, _runtime_evaluates_once, _numeric_keys, _split_marker_and_literal,
 		_each_scope, _missing_operand, _patch_empty_program, _builtin_field_paths, _unicode_strings,
-		_sort_collation, _incremental_source, _stream_dependencies,
+		_sort_collation, _incremental_source, _stream_dependencies, _stream_equality,
 	]
 	var passed := 0
 	for test: Callable in tests:
@@ -53,11 +53,37 @@ func _run() -> void:
 			passed += 1
 		else:
 			printerr("FAIL %s\n  %s" % [test.get_method(), "\n  ".join(_failures)])
-	quit(Suite.report("OpenUI language tests", passed, tests.size(), 27))
+	quit(Suite.report("OpenUI language tests", passed, tests.size(), 28))
 
 
 func _expect(actual: Variant, expected: Variant, label: String) -> void:
 	Suite.compare(expected, actual, label, _failures)
+
+
+func _stream_equality() -> void:
+	var cases := {
+		'a = [1]\nroot = TextContent("result " + (a == a))': "result false",
+		'a = {x: 1}\nroot = TextContent("result " + (a == a))': "result false",
+		'a = TextContent("one")\nroot = TextContent("result " + (a == a))': "result false",
+		'a = TextContent("one")\nb = a\nroot = TextContent("result " + (b == a))': "result false",
+		'a = [1]\nroot = (a == a) ? TextContent("same") : TextContent("distinct")': "distinct",
+		'a = {x: 1}\nroot = TextContent("" + @Each([[a, a]], "p", p[0] == p[1])[0])': "false",
+		'a = @Each([[1]], "x", [x, x])\nroot = TextContent("" + @Each(a, "p", p[0] == p[1])[0])': "true",
+		'a = [[1]]\nroot = TextContent("" + @Each(a, "x", x == x)[0])': "true",
+		'$items = [1]\nroot = TextContent("" + ($items == $items))': "true",
+	}
+	for source: String in cases:
+		var parser := Parser.new()
+		var batch := parser.parse(source)
+		var expected: String = cases[source]
+		_expect(batch.root.props.text, expected, "batch: " + source)
+		for character: String in source:
+			parser.push(character, false)
+		var frame := parser.push("")
+		_expect(frame.root.props.text, expected, "cached stream: " + source)
+		_expect(parser.push("").root.props.text, expected, "warm cache: " + source)
+		_expect(UncachedParser.new().push(source).root.props.text, expected, "uncached stream: " + source)
+		_expect(parser.end().root.props.text, expected, "final stream: " + source)
 
 
 func _builtin_field_paths() -> void:
