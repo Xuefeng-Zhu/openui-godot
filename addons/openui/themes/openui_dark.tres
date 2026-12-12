@@ -1,4 +1,4 @@
-[gd_resource type="Theme" load_steps=50 format=3]
+[gd_resource type="Theme" load_steps=53 format=3]
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_coabs"]
 content_margin_left = 13.0
@@ -679,6 +679,39 @@ corner_radius_bottom_left = 5
 
 [sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_CalendarPopup"]
 
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_Destructive_normal"]
+content_margin_left = 13.0
+content_margin_top = 8.0
+content_margin_right = 13.0
+content_margin_bottom = 8.0
+bg_color = Color(0.66, 0.16, 0.23, 1)
+corner_radius_top_left = 9
+corner_radius_top_right = 9
+corner_radius_bottom_right = 9
+corner_radius_bottom_left = 9
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_Destructive_hover"]
+content_margin_left = 13.0
+content_margin_top = 8.0
+content_margin_right = 13.0
+content_margin_bottom = 8.0
+bg_color = Color(0.73, 0.22, 0.29, 1)
+corner_radius_top_left = 9
+corner_radius_top_right = 9
+corner_radius_bottom_right = 9
+corner_radius_bottom_left = 9
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_Destructive_pressed"]
+content_margin_left = 13.0
+content_margin_top = 8.0
+content_margin_right = 13.0
+content_margin_bottom = 8.0
+bg_color = Color(0.54, 0.11, 0.18, 1)
+corner_radius_top_left = 9
+corner_radius_top_right = 9
+corner_radius_bottom_right = 9
+corner_radius_bottom_left = 9
+
 [resource]
 default_font_size = 16
 Button/colors/font_color = Color(0.929412, 0.94902, 0.988235, 1)
@@ -731,6 +764,10 @@ OpenUIClear/styles/panel = SubResource("StyleBoxFlat_esqmh")
 OpenUIEntityList/constants/max_height = 280
 OpenUIEntityList/constants/min_height = 76
 OpenUIEntityList/constants/min_width = 180
+OpenUIDestructive/base_type = &"OpenUIPrimary"
+OpenUIDestructive/styles/normal = SubResource("StyleBoxFlat_Destructive_normal")
+OpenUIDestructive/styles/hover = SubResource("StyleBoxFlat_Destructive_hover")
+OpenUIDestructive/styles/pressed = SubResource("StyleBoxFlat_Destructive_pressed")
 OpenUIError/base_type = &"PanelContainer"
 OpenUIError/styles/panel = SubResource("StyleBoxFlat_52vwb")
 OpenUIImage/constants/hero_height = 132

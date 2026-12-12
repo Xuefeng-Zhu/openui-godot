@@ -27,11 +27,13 @@ func _run() -> void:
 	var tables := await _check_table()
 	var dates := await _check_dates()
 	var stacks := await _check_stacks()
+	var buttons := _check_buttons()
 	var themes := _check_themes()
 	quit(Suite.report("OpenUI native modal", modal, 8, 8)
 		| Suite.report("OpenUI native Callout", callouts, 3, 3)
 		| Suite.report("OpenUI native table", tables, 6, 6)
 		| Suite.report("OpenUI native calendar", dates, 7, 7)
+		| Suite.report("OpenUI native buttons", buttons, 6, 6)
 		| Suite.report("OpenUI themes", themes, 5, 5)
 		| Suite.report("OpenUI Stack layout", stacks, 4, 4))
 
@@ -61,6 +63,61 @@ func _check_callout() -> int:
 	await create_timer(1.7).timeout
 	passed += _expect(not transient.is_visible_in_tree() and view.snapshot_state().values.get("$show") == false
 		and persistent.is_visible_in_tree(), "binding turns false after three seconds while unbound callout stays visible")
+	view.free()
+	return passed
+
+
+func _check_buttons() -> int:
+	var view := _mount()
+	var frame := view.set_response("""
+root = Stack([xs, small, medium, large, danger, iconSmall, iconLarge])
+xs = Button("Remove", @ToAssistant("Remove"), "primary", "normal", "extra-small")
+small = Button("Remove", @ToAssistant("Remove"), "primary", "normal", "small")
+medium = Button("Remove", @ToAssistant("Remove"), "primary", "normal", "medium")
+large = Button("Remove", @ToAssistant("Remove"), "primary", "normal", "large")
+danger = Button("Remove", @ToAssistant("Remove"), "primary", "destructive")
+iconSmall = IconButton("Search", Icon("search"), @ToAssistant("Search"), "primary", "extra-small")
+iconLarge = IconButton("Search", Icon("search"), @ToAssistant("Search"), "primary", "large")
+""")
+	var passed := _expect(frame.errors.is_empty(), "button size and type are valid props")
+	var previous := Vector2.ZERO
+	var increasing := true
+	for id: String in ["xs", "small", "medium", "large"]:
+		var measured := view.control_for(id).get_combined_minimum_size()
+		increasing = increasing and measured.x > previous.x and measured.y > previous.y
+		previous = measured
+	passed += _expect(increasing, "all four button sizes have increasing minimum widths and heights")
+	var icon_small := view.control_for("iconSmall")
+	var icon_large := view.control_for("iconLarge")
+	passed += _expect(icon_small.get_combined_minimum_size().y < icon_large.get_combined_minimum_size().y,
+		"icon button size changes its minimum height")
+	var medium := view.control_for("medium") as Button
+	var large := view.control_for("large") as Button
+	var danger := view.control_for("danger") as Button
+	var distinct := true
+	for light: bool in [false, true]:
+		view.light_theme = light
+		for state: StringName in [&"normal", &"hover", &"pressed"]:
+			var normal_style := medium.get_theme_stylebox(state) as StyleBoxFlat
+			var danger_style := danger.get_theme_stylebox(state) as StyleBoxFlat
+			distinct = distinct and danger_style != null and normal_style != null \
+				and danger_style.bg_color != normal_style.bg_color
+	passed += _expect(distinct, "destructive normal, hover, and pressed fills differ in both palettes")
+	var overrides := Theme.new()
+	var custom_fill := StyleBoxFlat.new()
+	custom_fill.bg_color = Color.DARK_MAGENTA
+	overrides.set_stylebox(&"normal", &"OpenUIDestructive", custom_fill)
+	view.custom_theme = overrides
+	view.runtime.apply_patch('large = Button("Remove", @ToAssistant("Remove"), "primary", "destructive", "large")')
+	var applied := large.get_theme_stylebox(&"normal") as StyleBoxFlat
+	passed += _expect(view.control_for("large") == large and large.has_theme_stylebox_override(&"normal")
+		and applied.bg_color == custom_fill.bg_color and applied.get_margin(SIDE_TOP) > custom_fill.get_margin(SIDE_TOP),
+		"a retained sized button applies the destructive style from the host theme")
+	view.runtime.apply_patch('large = Button("Remove")')
+	passed += _expect(view.control_for("large") == large and not large.has_theme_stylebox_override(&"normal")
+		and large.get_combined_minimum_size() == medium.get_combined_minimum_size()
+		and large.get_theme_stylebox(&"normal") == medium.get_theme_stylebox(&"normal"),
+		"omitting size and type restores the default geometry and style")
 	view.free()
 	return passed
 

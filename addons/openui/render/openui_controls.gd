@@ -17,6 +17,12 @@ const CHARTS := ["BarChart", "LineChart", "AreaChart", "RadarChart", "Horizontal
 	"PieChart", "RadialChart", "SingleStackedBarChart", "ScatterChart"]
 const STACKS := {"Stack": "children", "Card": "children", "Buttons": "buttons"}
 const GAPS := ["none", "xs", "s", "m", "l", "xl", "2xl"]
+const BUTTON_PADDING := {
+	"extra-small": Vector2(-6, -4),
+	"small": Vector2(-3, -2),
+	"large": Vector2(5, 4),
+}
+const BUTTON_STYLES := [&"normal", &"hover", &"pressed", &"disabled"]
 const LITERAL_TEXT := "#text"
 
 
@@ -98,6 +104,9 @@ static func update(item: Item, runtime: Runtime, load_images: bool) -> void:
 				button.tooltip_text = str(props.get("name", ""))
 			elif kind == "FollowUpItem":
 				button.theme_type_variation = &"Button"
+			elif props.get("type") == "destructive":
+				button.theme_type_variation = &"OpenUIDestructive"
+			_size_button(item, button, BUTTON_PADDING.get(props.get("size"), Vector2.ZERO))
 		"FormControl":
 			_set_caption(item, str(props.get("label", "")), str(props.get("hint", "")))
 		"Card":
@@ -111,6 +120,24 @@ static func update(item: Item, runtime: Runtime, load_images: bool) -> void:
 			pass
 		_:
 			_fallback(item)
+
+
+static func _size_button(item: Item, button: Button, padding: Vector2) -> void:
+	var was_sized: bool = item.extra.get("button_sized", false)
+	if padding == Vector2.ZERO and not was_sized:
+		return
+	button.begin_bulk_theme_override()
+	for state: StringName in BUTTON_STYLES:
+		if was_sized:
+			button.remove_theme_stylebox_override(state)
+		if padding != Vector2.ZERO:
+			var style := button.get_theme_stylebox(state).duplicate() as StyleBox
+			for side: Side in [SIDE_LEFT, SIDE_TOP, SIDE_RIGHT, SIDE_BOTTOM]:
+				var delta := padding.x if side == SIDE_LEFT or side == SIDE_RIGHT else padding.y
+				style.set_content_margin(side, maxf(0, style.get_margin(side) + delta))
+			button.add_theme_stylebox_override(state, style)
+	button.end_bulk_theme_override()
+	item.extra.button_sized = padding != Vector2.ZERO
 
 
 static func children(item: Item) -> Dictionary:
