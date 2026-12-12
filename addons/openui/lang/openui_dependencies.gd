@@ -97,6 +97,8 @@ static func references(expression: Dictionary) -> Array[String]:
 						locals = scope.duplicate()
 						locals[args[1].value] = true
 					pending.append([args[index], locals])
+			"component":
+				children = current.props.values()
 			"array":
 				children = current.items
 			"object":

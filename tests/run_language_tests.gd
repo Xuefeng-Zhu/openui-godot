@@ -6,6 +6,7 @@ const Library = preload("../addons/openui/lang/openui_library_spec.gd")
 const Model = preload("../addons/openui/lang/openui_model.gd")
 const Parser = preload("../addons/openui/lang/openui_parser.gd")
 const Runtime = preload("../addons/openui/lang/openui_runtime.gd")
+const Serializer = preload("../addons/openui/lang/openui_serializer.gd")
 const Source = preload("../addons/openui/lang/openui_source.gd")
 const Tools = preload("../addons/openui/lang/openui_tool_provider.gd")
 
@@ -44,6 +45,7 @@ func _run() -> void:
 		_prune_tools_in_edit, _runtime_evaluates_once, _numeric_keys, _split_marker_and_literal,
 		_each_scope, _missing_operand, _patch_empty_program, _builtin_field_paths, _unicode_strings,
 		_sort_collation, _incremental_source, _stream_dependencies, _stream_equality,
+		_component_type_name, _serialize_deferred_dependencies,
 	]
 	var passed := 0
 	for test: Callable in tests:
@@ -53,11 +55,41 @@ func _run() -> void:
 			passed += 1
 		else:
 			printerr("FAIL %s\n  %s" % [test.get_method(), "\n  ".join(_failures)])
-	quit(Suite.report("OpenUI language tests", passed, tests.size(), 28))
+	quit(Suite.report("OpenUI language tests", passed, tests.size(), 30))
 
 
 func _expect(actual: Variant, expected: Variant, label: String) -> void:
 	Suite.compare(expected, actual, label, _failures)
+
+
+func _component_type_name() -> void:
+	var result := Parser.new().parse('item = TextContent("One")\n'
+		+ 'root = TextContent(item.typeName + "/" + [item, null].typeName + "/" + item.props)')
+	_expect(result.root.props.text, "TextContent/TextContent,/", "typeName works for member access and pluck")
+
+
+func _serialize_deferred_dependencies() -> void:
+	var parser := Parser.new()
+	var source := 'root = Button("inc", @Set($count, $count + step))\nstep = 3\n$count = 0'
+	var original := parser.parse(source)
+	var serialized := Serializer.serialize(original.root, parser.library, original.state)
+	_expect("step = 3" in serialized, true, "serializer keeps the referenced value statement")
+	var restored := Runtime.new()
+	restored.load_source(serialized)
+	await restored.dispatch(restored.frame.root.props.action)
+	_expect(restored.snapshot_state().values.get("$count"), 3.0, "first click uses the restored dependency")
+	await restored.dispatch(restored.frame.root.props.action)
+	_expect(restored.snapshot_state().values.get("$count"), 6.0, "Set still reads the current state at click time")
+	original = parser.parse('root = Button("inc", @Set($count, $count + step))\n'
+		+ 'step = scale * 3\nscale = 2\n$count = 0')
+	serialized = Serializer.serialize(original.root, parser.library, original.state)
+	_expect("step = scale * 3" in serialized and "scale = 2" in serialized, true,
+		"serializer keeps transitive value statements")
+	restored = Runtime.new()
+	restored.load_source(serialized)
+	await restored.dispatch(restored.frame.root.props.action)
+	_expect(restored.snapshot_state().values.get("$count"), 6.0, "transitive dependencies survive reparse")
+	restored.stop()
 
 
 func _stream_equality() -> void:

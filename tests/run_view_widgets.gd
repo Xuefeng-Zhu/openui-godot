@@ -23,11 +23,13 @@ func _initialize() -> void:
 
 func _run() -> void:
 	var modal := await _check_modal()
+	var callouts := await _check_callout()
 	var tables := await _check_table()
 	var dates := await _check_dates()
 	var stacks := await _check_stacks()
 	var themes := _check_themes()
 	quit(Suite.report("OpenUI native modal", modal, 8, 8)
+		| Suite.report("OpenUI native Callout", callouts, 3, 3)
 		| Suite.report("OpenUI native table", tables, 6, 6)
 		| Suite.report("OpenUI native calendar", dates, 7, 7)
 		| Suite.report("OpenUI themes", themes, 5, 5)
@@ -41,6 +43,26 @@ func _mount() -> View:
 	root.add_child(view)
 	view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	return view
+
+
+func _check_callout() -> int:
+	var view := _mount()
+	view.set_response('root = Stack([transient, persistent])\n$show = true\n'
+		+ 'transient = Callout("success", "Saved", "Done", $show)\n'
+		+ 'persistent = Callout("info", "Notice", "Stays visible")')
+	var transient := view.control_for("transient")
+	var persistent := view.control_for("persistent")
+	var passed := _expect(transient.is_visible_in_tree() and persistent.is_visible_in_tree(),
+		"bound and unbound callouts start visible")
+	await create_timer(1.5).timeout
+	view.runtime.set_state("$unrelated", true)
+	passed += _expect(transient.is_visible_in_tree() and view.snapshot_state().values.get("$show") == true,
+		"bound callout remains visible before its timeout")
+	await create_timer(1.7).timeout
+	passed += _expect(not transient.is_visible_in_tree() and view.snapshot_state().values.get("$show") == false
+		and persistent.is_visible_in_tree(), "binding turns false after three seconds while unbound callout stays visible")
+	view.free()
+	return passed
 
 
 func _check_themes() -> int:

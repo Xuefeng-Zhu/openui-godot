@@ -5,16 +5,45 @@ extends RefCounted
 const Library = preload("openui_library_spec.gd")
 const Model = preload("openui_model.gd")
 const Values = preload("openui_values.gd")
+const Dependencies = preload("openui_dependencies.gd")
 
 class Writer:
 	var library: Library
 	var statements := {}
+	var dependencies := {}
 	var names := {"root": true}
 	var aliases := {}
 	var key_pattern := RegEx.create_from_string("^(?:[A-Za-z_][A-Za-z0-9_]*|[0-9]+)$")
 
 	func _init(spec: Library) -> void:
 		library = spec
+
+	func collect_dependencies(item: Variant) -> void:
+		if item is Model.Deferred:
+			var pending := Dependencies.references(item.expression).filter(
+				func(name: String) -> bool: return not item.locals.has(name))
+			while not pending.is_empty():
+				var name: String = pending.pop_back()
+				var statement: Dictionary = item.statements.get(name, {})
+				if not dependencies.has(name) and statement.get("kind") == "value" and name != "root":
+					dependencies[name] = statement.source
+					names[name] = true
+					pending.append_array(Dependencies.references(statement.expression))
+			for local: Variant in item.locals.values():
+				collect_dependencies(local)
+			return
+		var children: Array = []
+		if item is Model.Element:
+			children = item.props.values()
+		elif item is Model.Action:
+			for step: Model.Step in item.steps:
+				children.append_array(step.args)
+		elif item is Dictionary:
+			children = item.values()
+		elif item is Array:
+			children = item
+		for child: Variant in children:
+			collect_dependencies(child)
 
 	func component(element: Model.Element) -> String:
 		var signature: Library.Signature = library.components.get(element.type)
@@ -121,9 +150,12 @@ static func serialize(root: Model.Element, library: Library, state: Dictionary =
 	var writer := Writer.new(library)
 	var lines := PackedStringArray()
 	if root != null:
+		writer.collect_dependencies(root)
 		lines.append("root = " + writer.component(root))
 		for name: String in writer.statements:
 			lines.append(name + " = " + writer.statements[name])
+		for source: String in writer.dependencies.values():
+			lines.append(source)
 	for name: String in state:
 		if name.begins_with("$"):
 			lines.append(name + " = " + writer.value(state[name]))

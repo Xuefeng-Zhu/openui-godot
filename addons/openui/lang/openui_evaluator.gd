@@ -373,7 +373,7 @@ func _action(name: String, args: Array, ctx: Dictionary, depth: int) -> Variant:
 		elif name == "Set":
 			if args.size() < 2:
 				return null
-			values.append(Model.Deferred.new(args[1], ctx.locals, ctx.id))
+			values.append(Model.Deferred.new(args[1], ctx.locals, ctx.id, _statements))
 	else:
 		values.append(Values.string(_value(args[0], ctx, depth)))
 		if name == "ToAssistant" and args.size() > 1:

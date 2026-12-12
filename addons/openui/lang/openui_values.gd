@@ -178,6 +178,8 @@ static func binary(operator: String, left: Variant, right: Variant) -> Variant:
 static func _property(value: Variant, key: String) -> Variant:
 	if key in METADATA:
 		return null
+	if value is Model.Element:
+		return value.type if key == "typeName" else null
 	if value is Dictionary:
 		return value.get(key)
 	if value is String:

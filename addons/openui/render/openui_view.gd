@@ -120,7 +120,7 @@ func push(chunk: String) -> Model.Result:
 		_edit_patch += chunk
 		return runtime.frame
 	if runtime.frame == null or runtime.frame.final:
-		_reset_modal_dismissals()
+		_reset_transient_controls()
 	if runtime.frame != null and runtime.frame.final:
 		_message_metadata.clear()
 	_pushing = true
@@ -134,7 +134,7 @@ func begin_response() -> void:
 	cancel_edit()
 	_ensure_runtime()
 	_message_metadata.clear()
-	_reset_modal_dismissals()
+	_reset_transient_controls()
 	_clear_pending_frame()
 	runtime.begin_response()
 
@@ -176,7 +176,7 @@ func set_response(source: String) -> Model.Result:
 	cancel_edit()
 	_ensure_runtime()
 	_message_metadata.clear()
-	_reset_modal_dismissals()
+	_reset_transient_controls()
 	runtime.load_source(source)
 	return runtime.start()
 
@@ -461,7 +461,7 @@ func _visit(element: Model.Element, key: String, parent: Control, scope: String,
 	elif item.body != null:
 		_children(item, key)
 	if element.type == "Callout":
-		item.shell.visible = not element.props.has("visible") or bool(runtime.read(element.props.visible))
+		_update_callout(item, key)
 	elif element.type == "Modal":
 		var open: Variant = runtime.read(element.props.get("open"))
 		var requested: bool = open if open is bool else (open is String and open == "true")
@@ -656,9 +656,41 @@ func _edit(value: Variant, key: String) -> void:
 			item.control.set_open(false)
 
 
-func _reset_modal_dismissals() -> void:
+func _update_callout(item: Item, key: String) -> void:
+	var binding: Variant = item.element.props.get("visible", true)
+	var value: Variant = runtime.read(binding)
+	var timer: Timer = item.extra.get("dismiss_timer")
+	if binding is Model.Binding:
+		item.shell.visible = value if value is bool else (value is String and value == "true")
+		if item.shell.visible:
+			if timer == null:
+				timer = Timer.new()
+				timer.one_shot = true
+				item.control.add_child(timer)
+				timer.timeout.connect(_dismiss_callout.bind(key))
+				item.extra.dismiss_timer = timer
+			if timer.is_stopped() or item.extra.get("dismiss_binding") != binding.name:
+				item.extra.dismiss_binding = binding.name
+				timer.start(3.0)
+			return
+	else:
+		item.shell.visible = bool(value)
+	if timer != null:
+		timer.stop()
+
+
+func _dismiss_callout(key: String) -> void:
+	var item: Item = _items.get(key)
+	if item != null:
+		runtime.set_state(item.extra.dismiss_binding, false)
+
+
+func _reset_transient_controls() -> void:
 	for item: Item in _items.values():
 		item.extra.erase("dismissed")
+		var timer: Timer = item.extra.get("dismiss_timer")
+		if timer != null:
+			timer.stop()
 
 
 func _open_link(meta: Variant, key: String) -> void:

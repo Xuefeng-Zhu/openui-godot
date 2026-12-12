@@ -32,11 +32,13 @@ class Deferred:
 	var expression: Dictionary
 	var locals: Dictionary
 	var statement_id: String
+	var statements: Dictionary
 
-	func _init(ast: Dictionary, scope: Dictionary, id: String) -> void:
+	func _init(ast: Dictionary, scope: Dictionary, id: String, program: Dictionary = {}) -> void:
 		expression = ast
 		locals = scope
 		statement_id = id
+		statements = program
 
 class FunctionFailure:
 	## Host functions can return this to report a failure through the runtime.
