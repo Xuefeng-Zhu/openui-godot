@@ -33,7 +33,11 @@ static func is_digit(code: int) -> bool:
 
 
 static func is_name_start(code: int) -> bool:
-	return (code >= 65 and code <= 90) or (code >= 97 and code <= 122) or code == 95
+	return is_component_start(code) or (code >= 97 and code <= 122) or code == 95
+
+
+static func is_component_start(code: int) -> bool:
+	return code >= 65 and code <= 90
 
 
 func scan(source: String, stream_source: String = "") -> Scan:

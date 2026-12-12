@@ -230,7 +230,7 @@ func _primary(depth: int) -> Dictionary:
 				return {"kind": "assign", "name": name, "value": _expression(0, depth + 1)}
 			if _accept("("):
 				var args := _sequence(")", depth)
-				if token.kind == "function" or (name[0] >= "A" and name[0] <= "Z" and not _unprefixed.has(name)):
+				if token.kind == "function" or (Lexer.is_component_start(name.unicode_at(0)) and not _unprefixed.has(name)):
 					return {"kind": "call", "name": name, "function": token.kind == "function", "args": args}
 			if token.kind != "function":
 				return {"kind": "ref", "name": name}

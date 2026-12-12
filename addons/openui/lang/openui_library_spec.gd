@@ -3,6 +3,7 @@ extends RefCounted
 ## Loads a LibrarySpec and preserves JSON property order for positional arguments.
 ## The original document remains available for prompt generation.
 
+const Lexer = preload("openui_lexer.gd")
 const DEFAULT_PATH := "res://addons/openui/library/openui-library.json"
 const BUILTINS := ["Count", "First", "Last", "Sum", "Avg", "Min", "Max",
 	"Filter", "Sort", "Round", "Abs", "Floor", "Ceil", "Each"]
@@ -41,6 +42,10 @@ var custom_builders: Dictionary = {}
 var contextual_builders: Dictionary = {}
 
 
+static func _valid_component_name(name: String, identifier: RegEx) -> bool:
+	return not name.is_empty() and Lexer.is_component_start(name.unicode_at(0)) and identifier.search(name) != null
+
+
 func _init(spec: Dictionary = {}) -> void:
 	document = spec.duplicate(true)
 	var schema: Dictionary = document.get("schema", {})
@@ -49,6 +54,11 @@ func _init(spec: Dictionary = {}) -> void:
 	id = str(document.get("id", ""))
 	version = str(document.get("version", ""))
 	var props: Dictionary = schema.get("properties", {})
+	var identifier := RegEx.create_from_string(IDENTIFIER_PATTERN)
+	for name: String in props:
+		if not _valid_component_name(name, identifier):
+			load_error = "Invalid component name '%s': expected an identifier starting with A-Z" % name
+			return
 	var metadata: Dictionary = document.get("components", {})
 	var binding_pattern := RegEx.create_from_string("([A-Za-z_][A-Za-z0-9_]*)\\??\\s*:\\s*\\$binding\\s*<")
 	for name: String in props:
@@ -68,7 +78,6 @@ func _init(spec: Dictionary = {}) -> void:
 	var names := unprefixed()
 	for name: String in ["Query", "Mutation", "Action", "true", "false", "null"]:
 		names[name] = true
-	var identifier := RegEx.create_from_string(IDENTIFIER_PATTERN)
 	var occupied := {}
 	for group: Dictionary in [components, functions, actions]:
 		for name: String in group:
@@ -87,7 +96,10 @@ func _init(spec: Dictionary = {}) -> void:
 func register_component(name: String, props_schema: Dictionary, builder: Callable,
 		with_context: bool = false) -> Error:
 	var identifier := RegEx.create_from_string(IDENTIFIER_PATTERN)
-	if not builder.is_valid() or identifier.search(name) == null:
+	if not _valid_component_name(name, identifier):
+		push_warning("Invalid component name '%s': expected an identifier starting with A-Z" % name)
+		return ERR_INVALID_PARAMETER
+	if not builder.is_valid():
 		return ERR_INVALID_PARAMETER
 	if components.has(name) or definitions.has(name) or unprefixed().has(name) \
 			or name in ["Query", "Mutation", "Action", "true", "false", "null"]:

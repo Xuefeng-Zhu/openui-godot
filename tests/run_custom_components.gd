@@ -65,6 +65,13 @@ func _run() -> void:
 		"required": ["item"],
 	}
 	_check(library.register_component("InventorySlot", schema, _build_slot) == OK, "register a component")
+	for name: String in ["inventorySlot", "_Inventory"]:
+		_check(library.register_component(name, schema, _build_slot) == ERR_INVALID_PARAMETER
+			and not library.components.has(name) and not library.custom_builders.has(name),
+			"reject uncallable component registration " + name)
+		var loaded := Library.from_json(JSON.stringify({"schema": {"properties": {name: schema}}}))
+		_check(name in loaded.load_error and "A-Z" in loaded.load_error and loaded.components.is_empty(),
+			"reject uncallable component in a loaded LibrarySpec " + name)
 	_check(library.register_component("InventorySlot", schema, _build_slot) == ERR_ALREADY_EXISTS
 		and library.register_component("Stack", schema, _build_slot) == ERR_ALREADY_EXISTS
 		and library.register_component("Query", schema, _build_slot) == ERR_ALREADY_EXISTS
@@ -105,8 +112,8 @@ func _run() -> void:
 		"invalid required props never reach the factory")
 	_check_factory_recovery(view)
 	await _check_context(view)
-	print("OpenUI custom components: %d/24 passed" % _passed)
-	quit(0 if _passed == 24 else 1)
+	print("OpenUI custom components: %d/28 passed" % _passed)
+	quit(0 if _passed == 28 else 1)
 
 
 func _check_context(view: View) -> void:
