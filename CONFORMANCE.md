@@ -1,8 +1,8 @@
 # OpenUI Lang conformance
 
-Renderer `0.2.0` (`1e15f64`) · Host Godot `4.3.stable.official.77dcf97d8` (Linux ARM64) · Test command `godot --headless --path . --editor --import`, then `timeout 90s godot --headless --path . --script "res://$suite"` for each `suite` in `tests/run_*.gd`.
+Renderer `0.2.0` (`6543402`) · Host Godot `4.3.stable.official.77dcf97d8` (Linux ARM64) · [Workflow import and offline suites](.github/workflows/test.yml)
 
-Each row records the result of a specific behavior check. Unverified means there is no recorded result for this version. The linked suites provide checked-in coverage. Focused runs also checked the documented signup example, final stream parity against the reference implementation, native button styling, library setup, CI log handling, and installation into a blank project.
+Each row records the result of a specific behavior check. Unverified means there is no recorded result. The latest run included a clean project import, every offline suite, and the CI log guard self-test. Focused runs at `1e15f64` also checked the documented signup example, final stream parity against the reference implementation, and installation into a blank project.
 
 | ID | Behavior | Test file | Status |
 |---|---|---|---|
@@ -13,15 +13,15 @@ Each row records the result of a specific behavior check. Unverified means there
 | C17 | Text and resolved form controls appear before completion | [Native streaming](tests/run_view_streaming.gd) | Pass |
 | C24 | Ordered deltas complete once and interruption reports failure | [Loopback SSE](tests/run_llm_socket.gd) | Pass |
 | C26 | Mixed children render in order and nullable lists preserve siblings | [Native streaming](tests/run_view_streaming.gd) | Pass |
-| H1 | Native widgets honor size and styling, layout, focus, dismissal, and paging | [Widgets](tests/run_view_widgets.gd), [native streaming](tests/run_view_streaming.gd) | Fail |
-| H2 | Library extensions honor their schemas, recover from factory failures, and report setup errors | [Custom components and extensions](tests/run_custom_components.gd) | Fail |
-| H3 | CI rejects nonzero exits and engine or script errors during import and offline tests | [Test workflow](.github/workflows/test.yml), [native streaming](tests/run_view_streaming.gd) | Fail |
+| H1 | Native widgets honor size and styling, layout, focus, dismissal, and paging | [Widgets](tests/run_view_widgets.gd), [native streaming](tests/run_view_streaming.gd) | Pass |
+| H2 | Library extensions honor their schemas, recover from factory failures, and report setup errors | [Custom components and extensions](tests/run_custom_components.gd) | Pass |
+| H3 | CI rejects nonzero exits and engine or script errors during import and offline tests | [Test workflow](.github/workflows/test.yml), [log guard self-test](tests/test_ci_log_guard.sh) | Pass |
 | H4 | A clean addon install renders the quickstart and the offline demo supports native interactions without credentials | [Offline chat demo](tests/run_chat_demo.gd) | Pass |
 | H5 | The host bridge handles split UTF-8, ordered deltas, replacement, retry, and complete or truncated SSE responses | [SSE client](tests/run_llm_client.gd), [loopback SSE](tests/run_llm_socket.gd), [offline retry](tests/run_chat_demo.gd) | Pass |
 
-- **H1** The tested extra-small and large buttons had the same minimum height. The normal and destructive buttons used the same normal-state colors.
-- **H2** A missing LibrarySpec produces a load error. The frame and the host error signal omit the resource path and read failure.
-- **H3** A suite that exits zero can log an engine or script error and still pass the workflow. The native streaming suite catches these errors in its own run.
+- **H1** Measured minimum button widths and heights increased from extra-small through large. Destructive fills differed from the corresponding normal button fills in both palettes. A retained sized button applied the host theme override.
+- **H2** Missing, unreadable, and malformed LibrarySpec resources produced diagnostics with the path and cause in the frame and the host signal. The default setup rendered `Hello` with no diagnostics.
+- **H3** The guard rejected zero-exit engine and script errors on stdout and stderr and rejected nonzero exits. Warning-only output passed. The workflow's offline commands completed on Linux ARM64.
 
 ## Known upstream limitations
 
