@@ -29,6 +29,7 @@ var _index := 0
 var _failed := false
 var _depth_exceeded := false
 var _missing_operand := ""
+var _partial_state := false
 var _non_space := RegEx.create_from_string("\\S")
 
 
@@ -36,9 +37,9 @@ func _init(unprefixed: Dictionary = {}) -> void:
 	_unprefixed = unprefixed
 
 
-func scan(source: String) -> Scan:
+func scan(source: String, stream_source: String = "") -> Scan:
 	var result := Scan.new()
-	var lexed := _lexer.scan(source)
+	var lexed := _lexer.scan(source, stream_source)
 	var line: Array[Lexer.Token] = []
 	var brackets: Array[String] = []
 	var branches: Array[bool] = []
@@ -92,6 +93,7 @@ func _statement(line: Array[Lexer.Token], end: int, errors: Array[Dictionary]) -
 	_failed = false
 	_depth_exceeded = false
 	_missing_operand = ""
+	_partial_state = false
 	var id: String = line[0].value
 	var expression := _expression(0, 0)
 	if _depth_exceeded or (not _failed and not _within_tree_limit(expression)):
@@ -106,7 +108,7 @@ func _statement(line: Array[Lexer.Token], end: int, errors: Array[Dictionary]) -
 	var kind := "state" if id.begins_with("$") else "value"
 	if expression.kind == "call" and not expression.function and expression.name in ["Query", "Mutation"]:
 		kind = expression.name.to_lower()
-	return {"id": id, "kind": kind, "expression": expression,
+	return {"id": id, "kind": kind, "expression": expression, "partial_state": _partial_state,
 		"source": _source.substr(line[0].start, end - line[0].start).strip_edges()}
 
 
@@ -204,6 +206,9 @@ func _primary(depth: int) -> Dictionary:
 	match token.kind:
 		"literal", "number", "string":
 			return {"kind": "literal", "value": token.value}
+		"partial-state":
+			_partial_state = true
+			return {"kind": "partial-state", "name": token.value}
 		"(":
 			var value := _expression(0, depth + 1)
 			_expect(")")

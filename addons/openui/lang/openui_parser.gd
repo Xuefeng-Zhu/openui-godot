@@ -142,7 +142,7 @@ func _advance(final: bool, chunk: String = "") -> Model.Result:
 		_completed_errors.clear()
 		offset = 0
 		suffix = prepared
-	var scanned := _syntax.scan(suffix)
+	var scanned := _syntax.scan(suffix, "" if final else _response)
 	_prepared = prepared
 	_consumed = offset + scanned.consumed
 	_completed_errors.append_array(scanned.completed_errors)
@@ -195,7 +195,8 @@ func _build(raw: Dictionary, source: String, has_text: bool, incomplete: bool, f
 	for name: String in raw:
 		var statement: Dictionary = raw[name]
 		var item: Dictionary = cache.get(name, {})
-		if not is_same(item.get("raw"), statement) and (item.is_empty() or item.raw.source != statement.source):
+		if not is_same(item.get("raw"), statement) and (item.is_empty() or item.raw.source != statement.source
+				or item.raw.partial_state != statement.partial_state):
 			if compiler == null:
 				compiler = Compiler.new(library, final, show_pending)
 			compiler.errors = []

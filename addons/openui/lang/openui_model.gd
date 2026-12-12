@@ -21,9 +21,11 @@ class Element:
 
 class Binding:
 	var name: String
+	var pending: bool
 
-	func _init(variable: String) -> void:
+	func _init(variable: String, is_pending: bool = false) -> void:
 		name = variable
+		pending = is_pending
 
 
 class Deferred:

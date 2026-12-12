@@ -2,7 +2,7 @@ class_name OpenUILexer
 extends RefCounted
 ## Tokenizes prepared source. Unknown characters are skipped.
 
-const VALUE_TOKENS := ["name", "state", "literal", "number", "string", ")", "]"]
+const VALUE_TOKENS := ["name", "state", "partial-state", "literal", "number", "string", ")", "]"]
 const PUNCTUATION := "=><+-*/%!?:.,()[]{}&|"
 const DOUBLE_OPERATORS := ["==", "!=", ">=", "<=", "&&", "||"]
 const ESCAPES := {"n": "\n", "t": "\t", "\\": "\\", "'": "'"}
@@ -36,7 +36,7 @@ static func is_name_start(code: int) -> bool:
 	return (code >= 65 and code <= 90) or (code >= 97 and code <= 122) or code == 95
 
 
-func scan(source: String) -> Scan:
+func scan(source: String, stream_source: String = "") -> Scan:
 	var result := Scan.new()
 	var index := 0
 	var previous := ""
@@ -69,6 +69,8 @@ func scan(source: String) -> Scan:
 			match character:
 				"$":
 					kind = "state"
+					if index == source.length() and stream_source.ends_with(value):
+						kind = "partial-state"
 				"@":
 					kind = "function"
 					value = value.substr(1)
@@ -77,6 +79,8 @@ func scan(source: String) -> Scan:
 					if value in ["true", "false", "null"]:
 						kind = "literal"
 						value = {"true": true, "false": false, "null": null}[value]
+		elif character == "$" and index == source.length() and stream_source.ends_with("$"):
+			kind = "partial-state"
 		elif character == "\n" or (character == "\r" and next_code == 10):
 			kind = "\n"
 			index = start + (2 if character == "\r" else 1)

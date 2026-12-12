@@ -22,6 +22,17 @@ createError = createResult.status == "error" ? Callout("error", "Could not creat
 tbl = Table([Col("Title", tickets.rows.title), Col("Priority", tickets.rows.priority)])
 """
 
+# https://www.openui.com/docs/openui-lang/reactive-state#complete-example
+const DASHBOARD := """
+root = Stack([header, filter, summary, chart])
+header = CardHeader("Usage")
+$days = "7"
+filter = FormControl("Date range", Select("days", [SelectItem("7", "7 days"), SelectItem("30", "30 days")], null, null, $days))
+usage = Query("get_usage", {days: $days}, {rows: []})
+summary = TextContent("Showing last " + $days + " days, " + @Sum(usage.rows.events) + " events")
+chart = LineChart(usage.rows.day, [Series("Events", usage.rows.events)])
+"""
+
 signal query_replied(result: Variant)
 signal mutation_replied(result: Variant)
 
@@ -52,6 +63,10 @@ func _run() -> void:
 	for failure: String in signal_failures:
 		printerr("FAIL native field signals: ", failure)
 	print("OpenUI native field signals: ", "passed" if signal_failures.is_empty() else "failed")
+	var tail_failures := _check_growing_state_names()
+	for failure: String in tail_failures:
+		printerr("FAIL growing state name: ", failure)
+	print("OpenUI growing state names: ", "passed" if tail_failures.is_empty() else "failed")
 	var query_failures := await _check_query_feedback()
 	query_failures.append_array(await _check_query_edit())
 	for failure: String in query_failures:
@@ -70,7 +85,7 @@ func _run() -> void:
 		printerr("FAIL state and message storage: ", failure)
 	print("OpenUI view state and stored messages: ", "passed" if storage_failures.is_empty() else "failed")
 	var status := Suite.report("OpenUI 1.0 level 2 (native Controls)", passed, cases.size(), 12)
-	quit(status if signal_failures.is_empty() and query_failures.is_empty()
+	quit(status if signal_failures.is_empty() and tail_failures.is_empty() and query_failures.is_empty()
 		and mutation_failures.is_empty() and ticket_failures.is_empty() and storage_failures.is_empty() else 1)
 
 
@@ -391,6 +406,68 @@ omitted = Button("Send")
 		Suite.compare("Send", events[0].humanFriendlyMessage, "omitted action uses label", failures)
 	view.free()
 	return failures
+
+
+func _check_growing_state_names() -> Array[String]:
+	var failures: Array[String] = []
+	var heading_go := 'root = Stack([heading, go])\ngo = Button("Go")\nheading = TextContent("Hi " + $name'
+	var sources := {"dashboard": DASHBOARD, "tickets": TICKETS, "heading and Go": heading_go}
+	var expected_keys := {"dashboard": ["$days"], "tickets": ["$title", "$priority"], "heading and Go": ["$name"]}
+	for name: String in sources:
+		var batch := _mount_with_example_tools()
+		batch.set_response(sources[name])
+		Suite.compare(expected_keys[name], batch.snapshot_state().values.keys(), name + " batch state keys", failures)
+		var streamed := _mount_with_example_tools()
+		var unexpected := {}
+		for character: String in sources[name]:
+			var frame := streamed.push(character)
+			streamed.flush_pending_render()
+			for key: String in frame.state:
+				if key not in expected_keys[name]:
+					unexpected[key] = true
+		streamed.end()
+		Suite.compare([], unexpected.keys(), name + " transient state keys", failures)
+		Suite.compare(batch.snapshot_state(), streamed.snapshot_state(), name + " final state", failures)
+		if name == "heading and Go":
+			var payloads: Array[Dictionary] = []
+			for view: View in [batch, streamed]:
+				view.action.connect(func(event: Dictionary) -> void: payloads.append(event))
+				(view.control_for("go") as Button).pressed.emit()
+			var expected := {"type": "continue_conversation", "humanFriendlyMessage": "Go", "params": {},
+				"formState": {"$name": null}}
+			Suite.compare([expected, expected], payloads, "batch and streamed Go events", failures)
+		batch.free()
+		streamed.free()
+
+	var view := _mount_with_example_tools()
+	view.push('$name = "Default"\nroot = Input("name", null, null, null, $na')
+	view.flush_pending_render()
+	var field := view.control_for("root") as LineEdit
+	Suite.compare(false, field.editable, "partial binding waits for the identifier delimiter", failures)
+	field.text_changed.emit("Too soon")
+	Suite.compare({}, view.snapshot_state().values, "attempted edit does not write a partial key", failures)
+	view.push("me")
+	view.flush_pending_render()
+	Suite.compare(false, field.editable, "full spelling at the tail can still grow", failures)
+	view.push(" ")
+	view.flush_pending_render()
+	Suite.compare(true, field.editable, "whitespace completes the binding", failures)
+	Suite.compare("Default", field.text, "completed binding reads the declared default", failures)
+	field.text_changed.emit("Ada")
+	view.push(")")
+	view.end()
+	Suite.compare({"$name": "Ada"}, view.snapshot_state().values, "confirmed binding writes only the full key", failures)
+	view.free()
+	return failures
+
+
+func _mount_with_example_tools() -> View:
+	var view := View.new()
+	view.animate = false
+	for tool: String in ["get_usage", "list_tickets"]:
+		view.tools.register(tool, func(_args: Dictionary) -> Dictionary: return {"rows": []})
+	root.add_child(view)
+	return view
 
 
 func _check_ticket_mutation_failure() -> Array[String]:

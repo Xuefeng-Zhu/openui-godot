@@ -127,7 +127,7 @@ static func json_equal(left: Variant, right: Variant) -> bool:
 				return false
 		return true
 	if left is Model.Binding:
-		return right is Model.Binding and left.name == right.name
+		return right is Model.Binding and left.name == right.name and left.pending == right.pending
 	if left is Model.Element:
 		return right is Model.Element and left.type == right.type and left.statement_id == right.statement_id \
 			and left.named == right.named and left.pending == right.pending and json_equal(left.props, right.props)

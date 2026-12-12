@@ -72,7 +72,7 @@ static func update(item: Item, runtime: Runtime) -> void:
 			_line_text(input, Values.string(value))
 			input.placeholder_text = str(props.get("placeholder", ""))
 			input.secret = props.get("type") == "password"
-			input.editable = props.has("name")
+			input.editable = props.has("name") and not (defaults is Model.Binding and defaults.pending)
 		"Select":
 			_choices(item, value)
 		"TextArea":

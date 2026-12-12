@@ -57,7 +57,9 @@ func reset(names: Array) -> void:
 
 
 func read(value: Variant) -> Variant:
-	return copy_value(_provisional.get(value.name, values.get(value.name))) if value is Model.Binding else value
+	if not value is Model.Binding:
+		return value
+	return null if value.pending else copy_value(_provisional.get(value.name, values.get(value.name)))
 
 
 func current_values() -> Dictionary:
@@ -65,6 +67,8 @@ func current_values() -> Dictionary:
 
 
 func write_field(field: Model.Field, value: Variant, scope: String) -> void:
+	if field.value is Model.Binding and field.value.pending:
+		return
 	_check_field(field, value, scope)
 	if field.value is Model.Binding:
 		write(field.value.name, value)

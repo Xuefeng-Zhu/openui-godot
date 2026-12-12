@@ -196,6 +196,9 @@ func _component(ast: Dictionary, ctx: Dictionary, depth: int) -> Variant:
 		child.pending_slot = _show_pending and (_component_slot(rule)
 			or (ast.name == "Stack" and key == "children" and rule.get("items") == {}))
 		if signature.bindable.has(key) and not source.is_empty():
+			if source.kind == "partial-state":
+				props[key] = Model.Binding.new(source.name, true)
+				continue
 			if (source.kind == "ref" and source.name.begins_with("$")) or source.kind == "assign":
 				props[key] = Model.Binding.new(source.name)
 				continue

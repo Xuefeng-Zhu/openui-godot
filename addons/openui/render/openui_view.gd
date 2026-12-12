@@ -649,7 +649,8 @@ func _edit(value: Variant, key: String) -> void:
 	elif item.element.type == "Modal":
 		var binding: Variant = item.element.props.get("open")
 		if binding is Model.Binding:
-			runtime.set_state(binding.name, value)
+			if not binding.pending:
+				runtime.set_state(binding.name, value)
 		else:
 			item.extra.dismissed = true
 			item.control.set_open(false)
