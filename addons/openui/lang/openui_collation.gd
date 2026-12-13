@@ -1,7 +1,7 @@
 extends RefCounted
 ## English (United States) collation for Latin text. The table records ICU 76
 ## en_US collation elements (ucol_next) for Latin letters, combining marks and
-## punctuation. Other code points sort by Unicode scalar value after this range.
+## punctuation. Other letters use lowercase scalar order with case as a tie-breaker.
 
 # Each element packs a 16-bit primary weight and 8-bit secondary and tertiary weights.
 const WEIGHTS := {
@@ -1054,9 +1054,11 @@ static func key(text: String) -> String:
 	for index: int in text.length():
 		var code := text.unicode_at(index)
 		if not WEIGHTS.has(code):
-			# Use two weights to keep unsupported scalars in code point order.
-			primary.append(String.chr(0x20000 + (code >> 16)))
-			primary.append(String.chr(0x10000 + (code & 0xffff)))
+			# Keep case differences below the primary comparison for the entire string.
+			var lower := text[index].to_lower().unicode_at(0)
+			primary.append(String.chr(0x20000 + (lower >> 16)))
+			primary.append(String.chr(0x10000 + (lower & 0xffff)))
+			tertiary.append(String.chr(0x105 if lower == code else 0x19c))
 			continue
 		for weight: int in WEIGHTS[code]:
 			var first := weight >> 16

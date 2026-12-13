@@ -46,7 +46,72 @@ static func _valid_component_name(name: String, identifier: RegEx) -> bool:
 	return not name.is_empty() and Lexer.is_component_start(name.unicode_at(0)) and identifier.search(name) != null
 
 
+static func _schema_error(rule: Variant, path: String, depth: int = 0) -> String:
+	if not rule is Dictionary:
+		return path + " must be a schema object"
+	if depth > 96:
+		return path + " exceeds the schema nesting limit"
+	if not rule.get("$ref", "") is String:
+		return path + ".$ref must be a string"
+	for group: String in ["properties", "$defs"]:
+		var entries: Variant = rule.get(group, {})
+		if not entries is Dictionary:
+			return path + "." + group + " must be an object"
+		for key: Variant in entries:
+			if not key is String:
+				return path + "." + group + " must have string keys"
+			var error := _schema_error(entries[key], path + "." + group + "." + key, depth + 1)
+			if not error.is_empty():
+				return error
+	for group: String in ["required", "enum", "anyOf", "oneOf", "allOf"]:
+		var options: Variant = rule.get(group, [])
+		if not options is Array:
+			return path + "." + group + " must be an array"
+		for index: int in options.size():
+			if group == "required":
+				if not options[index] is String:
+					return path + ".required must contain strings"
+			elif group != "enum":
+				var error := _schema_error(options[index], "%s.%s[%d]" % [path, group, index], depth + 1)
+				if not error.is_empty():
+					return error
+	for key: String in ["items", "additionalProperties"]:
+		if rule.has(key) and not rule[key] is bool:
+			var error := _schema_error(rule[key], path + "." + key, depth + 1)
+			if not error.is_empty():
+				return error
+	return ""
+
+
+static func _document_error(spec: Dictionary) -> String:
+	var schema: Variant = spec.get("schema", {})
+	var error := _schema_error(schema, "schema")
+	if not error.is_empty():
+		return error
+	var metadata: Variant = spec.get("components", {})
+	if not metadata is Dictionary:
+		return "components must be an object"
+	for name: Variant in metadata:
+		if not metadata[name] is Dictionary or not metadata[name].get("signature", "") is String:
+			return "components.%s must be an object with an optional string signature" % name
+	for group: String in ["functions", "actions"]:
+		var entries: Variant = schema.get(group, {})
+		if not entries is Dictionary:
+			return "schema.%s must be an object" % group
+		for name: Variant in entries:
+			if not name is String or not entries[name] is Dictionary:
+				return "schema.%s must map names to objects" % group
+			for key: String in ["params", "returns"]:
+				error = _schema_error(entries[name].get(key, {}), "schema.%s.%s.%s" % [group, name, key])
+				if not error.is_empty():
+					return error
+	return ""
+
+
 func _init(spec: Dictionary = {}) -> void:
+	load_error = _document_error(spec)
+	if not load_error.is_empty():
+		return
 	document = spec.duplicate(true)
 	var schema: Dictionary = document.get("schema", {})
 	definitions = schema.get("$defs", {})
@@ -81,7 +146,9 @@ func _init(spec: Dictionary = {}) -> void:
 	var occupied := {}
 	for group: Dictionary in [components, functions, actions]:
 		for name: String in group:
-			if occupied.has(name) or identifier.search(name) == null or name in BUILTINS or name in ACTIONS 					or (group == components and names.has(name)) or name in ["Query", "Mutation", "Action", "true", "false", "null"]:
+			if occupied.has(name) or identifier.search(name) == null or name in BUILTINS or name in ACTIONS \
+					or (group == components and names.has(name)) \
+					or name in ["Query", "Mutation", "Action", "true", "false", "null"]:
 				load_error = "Invalid, duplicate, or reserved library name: %s" % name
 				return
 			occupied[name] = true
@@ -104,13 +171,15 @@ func register_component(name: String, props_schema: Dictionary, builder: Callabl
 	if components.has(name) or definitions.has(name) or unprefixed().has(name) \
 			or name in ["Query", "Mutation", "Action", "true", "false", "null"]:
 		return ERR_ALREADY_EXISTS
+	if not _schema_error(props_schema, name).is_empty():
+		return ERR_INVALID_PARAMETER
 	var properties: Variant = props_schema.get("properties", {})
 	var required: Variant = props_schema.get("required", [])
-	if props_schema.get("type", "object") != "object" or not properties is Dictionary or not required is Array:
+	if props_schema.get("type", "object") != "object":
 		return ERR_INVALID_PARAMETER
 	var bindings := {}
 	for key: Variant in properties:
-		if not key is String or identifier.search(key) == null or not properties[key] is Dictionary:
+		if identifier.search(key) == null:
 			return ERR_INVALID_PARAMETER
 		if properties[key].get("x-openui-binding") == true:
 			bindings[key] = true
@@ -127,7 +196,7 @@ func register_component(name: String, props_schema: Dictionary, builder: Callabl
 
 
 ## Load the bundled component library, or a host-provided LibrarySpec.
-## load_error describes a failed read, JSON parse, or invalid name.
+## load_error describes a failed read, JSON parse, or invalid schema or name.
 static func load_file(path: String = DEFAULT_PATH) -> RefCounted:
 	var script: Script = load("res://addons/openui/lang/openui_library_spec.gd")
 	var file := FileAccess.open(path, FileAccess.READ)

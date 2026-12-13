@@ -1892,9 +1892,9 @@
           "rules": {
             "type": "object",
             "properties": {
-              "required": [
-                "type"
-              ],
+              "required": {
+                "type": "boolean"
+              },
               "email": {
                 "type": "boolean"
               },
@@ -1946,9 +1946,9 @@
           "rules": {
             "type": "object",
             "properties": {
-              "required": [
-                "type"
-              ],
+              "required": {
+                "type": "boolean"
+              },
               "email": {
                 "type": "boolean"
               },
@@ -2003,9 +2003,9 @@
           "rules": {
             "type": "object",
             "properties": {
-              "required": [
-                "type"
-              ],
+              "required": {
+                "type": "boolean"
+              },
               "email": {
                 "type": "boolean"
               },
@@ -2084,9 +2084,9 @@
           "rules": {
             "type": "object",
             "properties": {
-              "required": [
-                "type"
-              ],
+              "required": {
+                "type": "boolean"
+              },
               "email": {
                 "type": "boolean"
               },
@@ -2155,9 +2155,9 @@
           "rules": {
             "type": "object",
             "properties": {
-              "required": [
-                "type"
-              ],
+              "required": {
+                "type": "boolean"
+              },
               "email": {
                 "type": "boolean"
               },
@@ -2216,9 +2216,9 @@
           "rules": {
             "type": "object",
             "properties": {
-              "required": [
-                "type"
-              ],
+              "required": {
+                "type": "boolean"
+              },
               "email": {
                 "type": "boolean"
               },
@@ -2303,9 +2303,9 @@
           "rules": {
             "type": "object",
             "properties": {
-              "required": [
-                "type"
-              ],
+              "required": {
+                "type": "boolean"
+              },
               "email": {
                 "type": "boolean"
               },
@@ -2387,9 +2387,9 @@
           "rules": {
             "type": "object",
             "properties": {
-              "required": [
-                "type"
-              ],
+              "required": {
+                "type": "boolean"
+              },
               "email": {
                 "type": "boolean"
               },
@@ -2500,9 +2500,9 @@
           "rules": {
             "type": "object",
             "properties": {
-              "required": [
-                "type"
-              ],
+              "required": {
+                "type": "boolean"
+              },
               "email": {
                 "type": "boolean"
               },

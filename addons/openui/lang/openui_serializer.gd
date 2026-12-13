@@ -122,8 +122,13 @@ class Writer:
 					var signature: Library.Signature = library.components[ast.name]
 					for key: String in signature.properties:
 						arguments.append(ast.props.get(key, {"kind": "literal", "value": null}))
-				for argument: Dictionary in arguments:
-					args.append(expression(argument, locals))
+				for index: int in arguments.size():
+					var scope := locals
+					if ast.kind == "call" and ast.function and ast.name == "Each" and index == 2 \
+							and arguments[1].kind == "literal" and locals.has(arguments[1].value):
+						scope = locals.duplicate()
+						scope.erase(arguments[1].value)
+					args.append(expression(arguments[index], scope))
 				if ast.kind == "array":
 					return "[" + ", ".join(args) + "]"
 				return ("@" if ast.get("function", false) else "") + ast.name + "(" + ", ".join(args) + ")"

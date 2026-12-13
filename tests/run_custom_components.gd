@@ -114,8 +114,8 @@ func _run() -> void:
 	await _check_context(view)
 	_check_readme_extensions()
 	_check_library_setup()
-	print("OpenUI custom components and extensions: %d/39 passed" % _passed)
-	quit(0 if _passed == 39 else 1)
+	print("OpenUI custom components and extensions: %d/44 passed" % _passed)
+	quit(0 if _passed == 44 else 1)
 
 
 func _check_library_setup() -> void:
@@ -125,6 +125,24 @@ func _check_library_setup() -> void:
 	var changes: Array[Array] = []
 	view.errors_changed.connect(func(errors: Array[Dictionary]) -> void: changes.append(errors))
 	var source := 'root = TextContent("Hello")'
+	for example: Array in [
+		['{"schema":{"properties":[]}}', "schema.properties"],
+		['{"schema":{"properties":{"Good":{},"Bad":{"required":"label"}}}}', "Bad.required"],
+		['{"schema":{"functions":{"Fn":{"params":[]}}}}', "Fn.params"],
+		['{"schema":{"$defs":{"Field":{"properties":{"label":true}}}}}', "Field.properties.label"],
+	]:
+		view.reset()
+		changes.clear()
+		view.library = Library.from_json(example[0])
+		var failed := view.set_response(source)
+		var diagnostics := failed.errors.filter(func(error: Dictionary) -> bool:
+			return error.code == "library-load-error")
+		_check(example[1] in view.library.load_error and view.library.components.is_empty()
+			and diagnostics.size() == 1 and changes == [failed.errors],
+			"reject malformed schema before registration at " + example[1])
+	view.reset()
+	view.reset()
+	_check(changes.size() == 2 and changes.back() == [], "reset signals recovery once")
 	var missing := "res://tests/fixtures/missing-library-spec.json"
 	var directory := "res://tests/fixtures/"
 	# The directory exists but cannot be read as a spec file.

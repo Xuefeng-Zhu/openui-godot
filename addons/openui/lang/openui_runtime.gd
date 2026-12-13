@@ -7,6 +7,7 @@ const Model = preload("openui_model.gd")
 const Parser = preload("openui_parser.gd")
 const Evaluator = preload("openui_evaluator.gd")
 const Values = preload("openui_values.gd")
+const Schema = preload("openui_schema.gd")
 const State = preload("openui_state.gd")
 const Provider = preload("openui_tool_provider.gd")
 const Tools = preload("openui_tools.gd")
@@ -26,6 +27,7 @@ var _last_errors: Array[Dictionary] = []
 var _action_errors: Array[Dictionary] = []
 var _render_errors: Array[Dictionary] = []
 var _generation := 0
+var _waiting_plans := {}
 var _streaming := false
 
 
@@ -47,16 +49,27 @@ func load_source(source: String) -> Model.Result:
 
 ## Mounts a parser result, retaining state already entered by the host or user.
 func load_program(program: Model.Result) -> Model.Result:
-	_generation += 1
-	var entering_stream := not program.final and (_program == null or _program.final)
+	return _mount(program, false)
+
+
+func _mount(program: Model.Result, edit: bool) -> Model.Result:
+	if not edit:
+		_generation += 1
+		_waiting_plans.clear()
+	var fresh := not edit and (_program == null or _program.final)
 	_program = program
 	_action_errors = []
 	_render_errors = []
 	_state.apply(program)
-	_tools.configure(program)
-	if entering_stream:
+	_tools.configure(program, fresh)
+	if fresh and not program.final:
 		_publish_errors([])
 	_render()
+	if edit:
+		for token: RefCounted in _waiting_plans.keys():
+			var waiting: Dictionary = _waiting_plans[token]
+			if not _contains_plan(frame.root, waiting.plan, waiting.owner):
+				_waiting_plans.erase(token)
 	_tools.refresh()
 	return frame
 
@@ -69,8 +82,9 @@ func push(chunk: String) -> Model.Result:
 
 ## Clears the previous response's parser and tools while retaining user state.
 func begin_response() -> void:
-	stop()
 	_program = null
+	stop()
+	_publish_errors([])
 	parser.begin_response()
 
 
@@ -86,7 +100,11 @@ func end() -> Model.Result:
 func apply_patch(patch: String) -> Model.Result:
 	var source := _program.source if _program != null else ""
 	var merged := parser.merge(source, patch)
-	return frame if frame != null and source == merged else load_source(merged)
+	if frame != null and source == merged:
+		return frame
+	if _streaming:
+		return load_source(merged)
+	return _mount(parser.parse(merged, false), true)
 
 
 func start() -> Model.Result:
@@ -97,6 +115,7 @@ func start() -> Model.Result:
 func stop() -> void:
 	## Invalidates in-flight operations and stops query refresh timers.
 	_generation += 1
+	_waiting_plans.clear()
 	_tools.stop()
 
 
@@ -106,6 +125,11 @@ func wait_idle() -> void:
 	if tree != null:
 		while _tools.busy():
 			await tree.process_frame
+
+
+## Suspend automatic polling while a patch is buffered. Explicit actions remain available.
+func set_polling_paused(paused: bool) -> void:
+	_tools.set_polling_paused(paused)
 
 
 func query_status(name: String) -> Dictionary:
@@ -168,7 +192,8 @@ func restore_state(snapshot: Dictionary) -> Model.Result:
 
 ## Executes one action plan with the triggering component's nearest form scope.
 ## Pass the rendered form controls to include current values and validate on submit.
-func dispatch(action: Variant, scope: String = "", fields: Array = [], validate: bool = true) -> bool:
+func dispatch(action: Variant, scope: String = "", fields: Array = [], validate: bool = true,
+		owner: String = "") -> bool:
 	if _program == null or not _program.final or not (action is Model.Action or action is Dictionary):
 		return false
 	if validate and not fields.is_empty() and not _state.validate(fields, scope):
@@ -193,7 +218,10 @@ func dispatch(action: Variant, scope: String = "", fields: Array = [], validate:
 			"Reset":
 				reset_state(args)
 			"Run":
-				if not await _tools.run(args[0]):
+				var token := RefCounted.new()
+				_waiting_plans[token] = {"plan": action, "owner": owner}
+				var succeeded := await _tools.run(args[0])
+				if not _waiting_plans.erase(token) or not succeeded:
 					return false
 			"ToAssistant":
 				var params := {"context": args[1]} if args.size() > 1 else {}
@@ -203,6 +231,23 @@ func dispatch(action: Variant, scope: String = "", fields: Array = [], validate:
 			_:
 				_emit_action(step.name, "", step.params, scope, fields)
 	return generation == _generation
+
+
+# Only inspect the rendered tree when an edit overlaps a tool call.
+func _contains_plan(value: Variant, plan: Model.Action, owner: String) -> bool:
+	if value is Model.Element:
+		if owner.is_empty() or value.statement_id == owner:
+			for prop: Variant in value.props.values():
+				if prop is Model.Action and Schema.json_equal(prop, plan):
+					return true
+		value = value.props
+	if value is Dictionary:
+		value = value.values()
+	if value is Array:
+		for child: Variant in value:
+			if _contains_plan(child, plan, owner):
+				return true
+	return false
 
 
 ## Renderer adapters can publish failures and clear them after the next good render.

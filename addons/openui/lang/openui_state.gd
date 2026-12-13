@@ -109,8 +109,7 @@ func form_state(scope: String, controls: Array) -> Dictionary:
 	var saved: Dictionary = _forms.get(scope, {}).duplicate(true)
 	for field: Model.Field in controls:
 		if field.value is Model.Binding:
-			if not scope.is_empty():
-				saved[field.name] = _field_value(field, read(field.value))
+			saved[field.name] = _field_value(field, read(field.value))
 		elif field.value != null and not saved.has(field.name):
 			saved[field.name] = _field_value(field, field.value)
 	if not scope.is_empty():

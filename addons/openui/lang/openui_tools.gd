@@ -38,6 +38,7 @@ var _evaluate: Callable
 var _queries: Dictionary = {}
 var _mutations: Dictionary = {}
 var _enabled := false
+var _polling_paused := false
 var _pumping := false
 var _requested := false
 var _generation := 0
@@ -48,19 +49,19 @@ func _init(provider: Provider, evaluate_tool_arguments: Callable) -> void:
 	_evaluate = evaluate_tool_arguments
 
 
-func configure(program: Model.Result) -> void:
+func configure(program: Model.Result, fresh: bool = false) -> void:
 	var queries := {}
 	var mutations := {}
 	for name: String in program.statements:
 		var statement: Dictionary = program.statements[name]
 		if statement.kind == "query":
-			var query: Query = _queries.get(name)
+			var query: Query = null if fresh else _queries.get(name)
 			if query == null or query.expression != statement.expression:
 				query = Query.new()
 				query.expression = statement.expression
 			queries[name] = query
 		elif statement.kind == "mutation":
-			var mutation: Mutation = _mutations.get(name)
+			var mutation: Mutation = null if fresh else _mutations.get(name)
 			if mutation == null or mutation.expression != statement.expression:
 				mutation = Mutation.new()
 				mutation.expression = statement.expression
@@ -180,8 +181,19 @@ func _fetch(name: String, query: Query, invocation: Dictionary) -> void:
 	refresh()
 
 
+func set_polling_paused(paused: bool) -> void:
+	if _polling_paused == paused:
+		return
+	_polling_paused = paused
+	if paused:
+		for query: Query in _queries.values():
+			_cancel_timer(query)
+	else:
+		refresh()
+
+
 func _schedule(name: String, query: Query, seconds: float) -> void:
-	if not is_finite(seconds) or seconds <= 0.0 or not Engine.get_main_loop() is SceneTree:
+	if _polling_paused or not is_finite(seconds) or seconds <= 0.0 or not Engine.get_main_loop() is SceneTree:
 		return
 	var tree: SceneTree = Engine.get_main_loop()
 	query.timer = tree.create_timer(seconds)

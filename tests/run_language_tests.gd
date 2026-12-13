@@ -42,10 +42,10 @@ func _run() -> void:
 		_partial_string, _partial_call, _forward_reference, _pending_duplicate, _split_boundaries,
 		_persistent_defaults, _default_library, _tool_dependencies, _stale_query, _query_cycle,
 		_mutation_in_flight, _action_capture, _form_validation, _error_signals, _nesting_limit,
-		_prune_tools_in_edit, _runtime_evaluates_once, _numeric_keys, _split_marker_and_literal,
+		_retain_tools_in_edit, _runtime_evaluates_once, _numeric_keys, _split_marker_and_literal,
 		_each_scope, _missing_operand, _patch_empty_program, _builtin_field_paths, _unicode_strings,
 		_sort_collation, _incremental_source, _stream_dependencies, _stream_equality,
-		_component_type_name, _serialize_deferred_dependencies,
+		_opaque_components, _serialize_deferred_dependencies,
 	]
 	var passed := 0
 	for test: Callable in tests:
@@ -62,10 +62,10 @@ func _expect(actual: Variant, expected: Variant, label: String) -> void:
 	Suite.compare(expected, actual, label, _failures)
 
 
-func _component_type_name() -> void:
+func _opaque_components() -> void:
 	var result := Parser.new().parse('item = TextContent("One")\n'
-		+ 'root = TextContent(item.typeName + "/" + [item, null].typeName + "/" + item.props)')
-	_expect(result.root.props.text, "TextContent/TextContent,/", "typeName works for member access and pluck")
+		+ 'root = TextContent("[" + item.typeName + "/" + [item, null].typeName + "/" + item["typeName"] + "]")')
+	_expect(result.root.props.text, "[/,/]", "component member, pluck and index access return null")
 
 
 func _serialize_deferred_dependencies() -> void:
@@ -90,6 +90,18 @@ func _serialize_deferred_dependencies() -> void:
 	await restored.dispatch(restored.frame.root.props.action)
 	_expect(restored.snapshot_state().values.get("$count"), 6.0, "transitive dependencies survive reparse")
 	restored.stop()
+
+	source = 'root = Stack(@Each([1,2], "x", Button("choose", @Set($out, @Each([x,8,9], "x", x)))))'
+	original = parser.parse(source)
+	for program: String in [source, Serializer.serialize(original.root, parser.library, original.state)]:
+		restored = Runtime.new(parser.library)
+		restored.load_source(program)
+		for index: int in 2:
+			var button: Model.Element = restored.frame.root.props.children[index]
+			await restored.dispatch(button.props.action)
+			_expect(restored.snapshot_state().values.get("$out"), [index + 1, 8, 9],
+				"Each collection sees the outer variable and template sees the inner variable")
+		restored.stop()
 
 
 func _stream_equality() -> void:
@@ -153,6 +165,8 @@ func _sort_collation() -> void:
 		+ ' + "/" + @Sort(names, "label", "desc").id)')
 	_expect(result.root.props.text, "ae,Æ,C,Č,o,ø,s,ss,ß,z/first,second/first,second",
 		"en-US Latin order includes expansions and stable equivalent keys")
+	result = parser.parse('root = Text("" + @Sort(["β","Α","α","Β"], ""))')
+	_expect(result.root.props.text, "α,Α,β,Β", "Greek letters sort by letter before case")
 
 
 func _incremental_source() -> void:
@@ -206,18 +220,17 @@ func _stream_dependencies() -> void:
 
 func _patch_empty_program() -> void:
 	var parser := Parser.new(_library)
-	# lang-core mergeStatements returns every parsed line in its original order.
 	var initial := "root = Text(orphan)\nroot = Text($draft)\n$draft = null\norphan = 7"
 	var patch := "```openui-lang\n" + initial + "\n```"
 	for base: String in ["", "# No existing statements"]:
-		_expect(parser.merge(base, patch), initial, "first patch preserves all source statements")
+		_expect(parser.merge(base, patch), "root = Text($draft)", "first patch deduplicates, deletes and prunes")
 	var runtime := Runtime.new(_library)
 	var frame := runtime.apply_patch(patch)
-	_expect(frame.source, initial, "first runtime edit stores the complete source")
-	_expect(frame.orphans, ["orphan"], "first runtime edit retains orphan")
+	_expect(frame.source, "root = Text($draft)", "first runtime edit stores the merged source")
+	_expect(frame.orphans, [], "first runtime edit removes unreachable values")
 
 
-func _prune_tools_in_edit() -> void:
+func _retain_tools_in_edit() -> void:
 	var parser := Parser.new(_library)
 	var source := """root = Stack([oldPanel, title, action])
 oldPanel = Text(oldQuery.data)
@@ -233,8 +246,17 @@ args = {value: "yes"}
 $draft = "saved"
 """
 	var edited := parser.parse(parser.merge(source, "root = Stack([title, action])"))
-	_expect(edited.statements.keys(), ["root", "title", "keptQuery", "input", "action",
-		"keptMutation", "args", "$draft"], "edit retains reachable tools, their inputs, and state")
+	_expect(edited.statements.keys(), ["root", "oldQuery", "oldArgs", "$unusedTool", "title",
+		"keptQuery", "input", "action", "keptMutation", "args", "$draft"],
+		"edit retains independent tools, their inputs, and state")
+	var removed := parser.parse(parser.merge(edited.source, "oldQuery = null"))
+	_expect(removed.statements.has("oldArgs"), false, "deleting the query releases its arguments")
+	var branch := 'root = false ? Text("yes") :\n  true ? Text("no") : Text("other")'
+	var merged := parser.merge('root = Text("before")', branch)
+	_expect(parser.parse(merged).root.props.text, "no", "nested multiline conditional survives a patch")
+	parser.push(branch.get_slice(":", 0) + ":")
+	parser.push(branch.substr(branch.find(":") + 1))
+	_expect(parser.end().root.props.text, "no", "conditional split at the false branch")
 	var no_root := parser.parse(parser.merge(source, "root = null"))
 	_expect(no_root.statements.size(), 11, "merge skips pruning without an explicit root")
 	for patch: String in ["# Keep the current program\n// No edits", "No changes were needed."]:
@@ -524,6 +546,12 @@ func _error_signals() -> void:
 	_expect(changes.back(), [], "new stream clears errors")
 	runtime.end()
 	_expect(changes.size(), 4, "no duplicate empty errors")
+	runtime.report_render_error("Draw failed")
+	runtime.begin_response()
+	_expect(changes.back(), [], "explicit response start clears errors before the first chunk")
+	runtime.push("root = Stack([])")
+	runtime.end()
+	_expect(changes.size(), 6, "first chunk does not repeat recovery")
 
 
 func _nesting_limit() -> void:

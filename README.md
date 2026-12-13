@@ -110,8 +110,9 @@ The chat demo exposes **Stop** during a request and **Retry** after a stop or fa
 
 Call `view.begin_edit()` on a completed response, send the patch through
 `view.push()`, and commit it with `view.end()`. The completed UI remains
-interactive while the patch streams. An edit merges statements by name and
-keeps state declarations and the statements reachable from `root`. Matching
+interactive while the patch streams, with automatic polling paused. An edit
+merges statements by name and keeps state declarations, queries, mutations,
+and the statements reachable from them or from `root`. Matching
 native Controls, entered field values, and unchanged query results carry over.
 Call `view.cancel_edit()` to discard a buffered patch.
 
@@ -359,17 +360,17 @@ fake transports, and loopback sockets. [Godot tests workflow](.github/workflows/
 | OpenUI Lang 1.0 level 1 | 59/59 |
 | Final batch equality across chunk partitions | 24/24 |
 | Level 2 runtime interactions | 12/12 |
-| Language regression tests | 30/30 |
+| Language regression tests | Unverified |
 | Level 2 native Control interactions | 12/12 |
-| Native field submission, selection, and rejected actions | Passed |
-| Growing state names and event payloads | Passed |
-| Native query loading, errors, retry, and edits | Passed |
-| Native mutation during an unrelated edit | Passed |
+| Native field submission, selection, and rejected actions | Unverified |
+| Growing state names and event payloads | Unverified |
+| Native query loading, errors, retry, and edits | Unverified |
+| Native mutation during an unrelated edit | Unverified |
 | Published ticket tracker mutation failure | Passed |
 | View state and stored-message round trip | Passed |
 | Native streaming, discarded defaults, and Markdown links | 30/30 |
 | Streamed bundled examples | 6/6 |
-| Standalone native component signatures | 84/84 |
+| Standalone native component signatures | Unverified |
 | SSE client with fake transport | 15/15 |
 | SSE client over loopback sockets | 4/4 |
 | LibrarySpec prompt generation and upstream byte parity | 6/6 |
@@ -379,7 +380,7 @@ fake transports, and loopback sockets. [Godot tests workflow](.github/workflows/
 | Native Callout auto-dismiss | 3/3 |
 | Native table | 6/6 |
 | Native date picker | 7/7 |
-| Custom components, functions, and actions | 35/35 |
+| Custom components, functions, and actions | Unverified |
 | Bundled themes and custom overrides | 5/5 |
 | Native Stack layout | 4/4 |
 

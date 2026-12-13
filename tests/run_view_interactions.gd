@@ -64,10 +64,12 @@ func _run() -> void:
 		printerr("FAIL native field signals: ", failure)
 	print("OpenUI native field signals: ", "passed" if signal_failures.is_empty() else "failed")
 	var tail_failures := _check_growing_state_names()
+	tail_failures.append_array(_check_field_splits())
 	for failure: String in tail_failures:
 		printerr("FAIL growing state name: ", failure)
 	print("OpenUI growing state names: ", "passed" if tail_failures.is_empty() else "failed")
 	var query_failures := await _check_query_feedback()
+	query_failures.append_array(_check_fresh_reads())
 	query_failures.append_array(await _check_query_edit())
 	for failure: String in query_failures:
 		printerr("FAIL query feedback: ", failure)
@@ -98,6 +100,72 @@ func _mount() -> View:
 	return view
 
 
+func _check_fresh_reads() -> Array[String]:
+	var failures: Array[String] = []
+	var source := 'root = TextContent("new "+q.text)\nq = Query("read", {}, {text:"default"})'
+	var view := _mount_with_example_tools()
+	view.library = Library.load_file()
+	var reads: Array = []
+	view.tools.register("read", func(args: Dictionary) -> Dictionary:
+		reads.append(args)
+		return {"text": "result%d" % reads.size()})
+	for explicit: bool in [false, true]:
+		for split: int in range(1, source.length() + 1):
+			view.reset()
+			reads.clear()
+			view.push(source.replace("new ", "old "))
+			view.end()
+			if explicit:
+				view.begin_response()
+			view.push(source.left(split))
+			if split < source.length():
+				view.push(source.substr(split))
+			view.flush_pending_render()
+			var label := view.control_for("root") as RichTextLabel
+			var stage := "fresh read explicit=%s split=%d" % [explicit, split]
+			Suite.compare("new default", label.get_parsed_text(), stage + " default", failures)
+			Suite.compare(1, reads.size(), stage + " waits for end", failures)
+			view.end()
+			Suite.compare("new result2", label.get_parsed_text(), stage + " updated", failures)
+			Suite.compare(2, reads.size(), stage + " call count", failures)
+	view.free()
+	return failures
+
+
+func _check_field_splits() -> Array[String]:
+	var failures: Array[String] = []
+	var view := _mount_with_example_tools()
+	view.library = Library.load_file()
+	var events: Array[Dictionary] = []
+	view.action.connect(func(event: Dictionary) -> void: events.append(event.formState))
+	var prefix := '$p = "default"\nroot = Stack([i, b])\ni = '
+	var call := 'Input("name", null, null, null, $p)'
+	for split: int in range(1, call.length()):
+		view.reset()
+		events.clear()
+		view.push(prefix + call.left(split))
+		view.flush_pending_render()
+		var field := view.control_for("i") as LineEdit
+		if field != null:
+			Suite.compare(false, field.editable, "unstable input at %d" % split, failures)
+			field.text_changed.emit("premature")
+		view.push(call.substr(split))
+		view.flush_pending_render()
+		var stable := view.control_for("i") as LineEdit
+		Suite.compare(true, stable.editable, "completed input enables editing", failures)
+		stable.text_changed.emit("Ada")
+		view.push('\nb = Button("Go", Action([@Set($p, "Bea"), @ToAssistant("Go")]))')
+		view.end()
+		Suite.compare(stable, view.control_for("i"), "retained input", failures)
+		Suite.compare("Ada", stable.text, "draft survives finalization", failures)
+		Suite.compare({}, view.runtime.form_values(), "no temporary unbound key", failures)
+		(view.control_for("b") as Button).pressed.emit()
+		Suite.compare([{"$p": "Bea", "name": {"value": "Bea", "componentType": "input"}}],
+			events, "bound page field reflects preceding Set at %d" % split, failures)
+	view.free()
+	return failures
+
+
 func _check_query_edit() -> Array[String]:
 	var failures: Array[String] = []
 	var view := _mount()
@@ -124,6 +192,17 @@ func _check_query_edit() -> Array[String]:
 	await view.runtime.wait_idle()
 	Suite.compare(["In stock"], results, "query result renders once", failures)
 	Suite.compare(1, calls.size(), "query invoked once", failures)
+	view.tools.register("poll", func(args: Dictionary) -> String:
+		calls.append(args)
+		return "OK")
+	view.set_response('root = Text(q)\nq = Query("poll", {}, "waiting", 60)')
+	var timer: SceneTreeTimer = view.runtime._tools._queries.q.timer
+	view.begin_edit()
+	timer.timeout.emit()
+	Suite.compare(2, calls.size(), "buffered edits suspend automatic polling", failures)
+	view.cancel_edit()
+	var resumed: SceneTreeTimer = view.runtime._tools._queries.q.timer
+	Suite.compare(true, resumed != null and resumed != timer, "cancel reschedules the poll", failures)
 	view.free()
 	return failures
 
@@ -133,11 +212,13 @@ func _check_mutation_edit() -> Array[String]:
 	var view := _mount()
 	var calls: Array[Dictionary] = []
 	var successes: Array[String] = []
+	var events: Array[String] = []
+	view.action.connect(func(event: Dictionary) -> void: events.append(event.humanFriendlyMessage))
 	view.tools.register("reserve", func(args: Dictionary) -> Variant:
 		calls.append(args)
 		return await mutation_replied)
 	view.set_response('root = Stack([heading, button, status])\nheading = Text("Before")\n'
-		+ 'button = Button("Reserve", Action([@Run(reserve)]))\n'
+		+ 'button = Button("Reserve", Action([@Run(reserve), @ToAssistant("saved")]))\n'
 		+ 'reserve = Mutation("reserve", {})\nstatus = Text(reserve.status)')
 	view.runtime.frame_changed.connect(func(_frame: RefCounted) -> void:
 		var status := view.control_for("status") as RichTextLabel
@@ -162,6 +243,15 @@ func _check_mutation_edit() -> Array[String]:
 	mutation_replied.emit({"reserved": 1})
 	await view.runtime.wait_idle()
 	Suite.compare(["success"], successes, "one successful completion", failures)
+	Suite.compare(["saved"], events, "unchanged plan completes exactly once", failures)
+	button.pressed.emit()
+	view.begin_edit()
+	view.push('button = Button("Replace", @ToAssistant("other"))')
+	view.end()
+	mutation_replied.emit({"reserved": 2})
+	await view.runtime.wait_idle()
+	Suite.compare(2, calls.size(), "second write was in flight during replacement", failures)
+	Suite.compare(["saved"], events, "replaced plan cannot emit its old follow-up", failures)
 	view.free()
 	return failures
 
@@ -336,10 +426,14 @@ func _check_query_and_mutation_validation() -> Array[String]:
 			return {})
 	view.set_response("""
 root = Stack([form])
-form = Form("settings", [name, refresh, save])
+form = Form("settings", [name, refresh, save, send, cancel, reset])
 name = Input("name", "Your name", null, { required: true })
 refresh = Button("Refresh", Action([@Run(lookup)]))
-save = Button("Save", Action([@Run(write)]))
+save = Button("Save", Action([@Run(write)]), "secondary")
+send = Button("Send", @ToAssistant("Send"), "secondary")
+cancel = Button("Cancel", @ToAssistant("Cancel"), "secondary")
+reset = Button("Reset", @Reset($flag), "secondary")
+$flag = "initial"
 lookup = Query("lookup", {})
 write = Mutation("save", {})
 """)
@@ -350,6 +444,15 @@ write = Mutation("save", {})
 	if refresh == null or save == null or input == null:
 		failures.append("Expected Refresh, Save and a required field")
 	else:
+		var events: Array[String] = []
+		view.action.connect(func(event: Dictionary) -> void: events.append(event.humanFriendlyMessage))
+		(view.control_for("send") as Button).pressed.emit()
+		Suite.compare([], events, "secondary send validates", failures)
+		(view.control_for("cancel") as Button).pressed.emit()
+		Suite.compare(["Cancel"], events, "cancel remains available", failures)
+		view.runtime.set_state("$flag", "changed")
+		(view.control_for("reset") as Button).pressed.emit()
+		Suite.compare("initial", view.runtime.frame.state["$flag"], "reset remains available", failures)
 		refresh.pressed.emit()
 		await view.runtime.wait_idle()
 		Suite.compare(["lookup", "lookup"], calls, "query runs with blank required name", failures)

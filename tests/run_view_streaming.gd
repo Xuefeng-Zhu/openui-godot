@@ -404,6 +404,28 @@ func _check_examples() -> int:
 	return passed
 
 
+# These data components are presented as captions when mounted outside their parent.
+const CAPTION_SAMPLES := ["Col", "Series", "Slice", "ScatterSeries", "Point", "SelectItem",
+	"CheckBoxItem", "RadioItem", "SwitchItem", "ChipItem", "OptionCard"]
+
+
+func _sample_control(view: View, kind: String) -> bool:
+	var control := view.control_for("root")
+	if control == null:
+		return false
+	match kind:
+		"Button": return control is Button and control.text == "Save"
+		"Input": return control is LineEdit and control.placeholder_text == "Full name"
+		"Select": return control is OptionButton and control.item_count >= 2
+		"TextContent": return control is RichTextLabel and "Update" in control.get_parsed_text()
+		"Card": return control is PanelContainer
+		"FormControl": return control is VBoxContainer and view._by_id["root"].body == control
+	var caption: Label = view._by_id["root"].extra.get("caption")
+	if kind in CAPTION_SAMPLES:
+		return caption != null and not caption.text.is_empty()
+	return caption == null
+
+
 func _check_signatures() -> int:
 	var passed := 0
 	var view := _mount()
@@ -412,7 +434,7 @@ func _check_signatures() -> int:
 		var frame := view.set_response("root = " + source)
 		await process_frame
 		passed += _expect(not source.is_empty() and frame.root != null and frame.root.type == kind
-			and frame.errors.is_empty() and view.control_for("root") != null, "%s: %s" % [kind, frame.errors])
+			and frame.errors.is_empty() and _sample_control(view, kind), "%s: %s" % [kind, frame.errors])
 		view.reset()
 	view.free()
 	return passed

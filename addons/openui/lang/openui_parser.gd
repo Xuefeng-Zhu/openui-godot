@@ -88,17 +88,10 @@ func parse(source: String, evaluate_root: bool = true) -> Model.Result:
 	return evaluate(program, program.defaults) if evaluate_root else program
 
 
-## Merges a complete edit response and prunes unreachable values and tools.
+## Merges a complete edit response and prunes unreachable values.
 func merge(current: String, patch: String) -> String:
 	var scanned := _syntax.scan(_source.prepare(patch))
 	var old := _collect(_syntax.scan(_source.prepare(current)))
-	if old.is_empty():
-		var initial := PackedStringArray()
-		for statement: Dictionary in scanned.completed:
-			initial.append(statement.source)
-		if not scanned.tail.is_empty():
-			initial.append(scanned.tail.source)
-		return "\n".join(initial)
 	var changed := _collect(scanned)
 	if changed.is_empty():
 		return current
@@ -178,7 +171,8 @@ func _build(raw: Dictionary, source: String, has_text: bool, incomplete: bool, f
 		for name: String in raw:
 			var statement: Dictionary = raw[name]
 			var expression: Dictionary = statement.expression
-			if statement.kind == "value" and expression.kind == "call" 					and not expression.function and expression.name == library.root:
+			if statement.kind == "value" and expression.kind == "call" \
+					and not expression.function and expression.name == library.root:
 				program.entry = name
 				break
 	var refs := {} if index == null else index.refs
@@ -217,7 +211,7 @@ func _build(raw: Dictionary, source: String, has_text: bool, incomplete: bool, f
 				state_names[ref] = true
 	if index != null:
 		index.invalidate(changed)
-	var reach := Dependencies.reachable(raw, program.entry, refs) if index == null else index.reach(raw, program.entry)
+	var reach := Dependencies.reachable(raw, program.entry, refs, false, index)
 	program.unresolved.assign(reach.unresolved.keys())
 	for name: String in raw:
 		if not program.entry.is_empty() and not reach.reached.has(name):

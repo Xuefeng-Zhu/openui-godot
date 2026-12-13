@@ -91,6 +91,7 @@ var _message_metadata: Dictionary = {}
 var _query_feedback: VBoxContainer
 var _query_status_rows: Dictionary = {}
 var _render_errors: Array[Dictionary] = []
+var _has_errors := false
 
 
 func _ready() -> void:
@@ -143,6 +144,7 @@ func begin_response() -> void:
 func begin_edit() -> bool:
 	if runtime == null or runtime.frame == null or not runtime.frame.final or runtime.frame.root == null:
 		return false
+	runtime.set_polling_paused(true)
 	_editing = true
 	_edit_patch = ""
 	return true
@@ -150,8 +152,11 @@ func begin_edit() -> bool:
 
 ## Discards a pending edit and leaves the mounted response active.
 func cancel_edit() -> void:
+	if not _editing:
+		return
 	_editing = false
 	_edit_patch = ""
+	runtime.set_polling_paused(false)
 
 
 ## Finalizes a response or merges a buffered edit, then enables tools.
@@ -160,13 +165,11 @@ func end() -> Model.Result:
 	if _editing:
 		var patch := _edit_patch
 		cancel_edit()
-		var source := runtime.frame.source
-		var merged := runtime.parser.merge(source, patch)
-		if source == merged:
-			return runtime.frame
-		var message := _message_parts(source)
+		var before := runtime.frame
+		var message := _message_parts(before.source)
+		if runtime.apply_patch(patch) == before:
+			return before
 		_message_metadata = {"context": message.context, "attributes": message.attributes}
-		runtime.load_source(merged)
 		return runtime.start()
 	return runtime.end()
 
@@ -185,6 +188,8 @@ func set_response(source: String) -> Model.Result:
 func reset() -> void:
 	var had_state := runtime != null and snapshot_state() != State.new().snapshot()
 	_clear_response()
+	if _has_errors:
+		_on_errors_changed([])
 	if had_state:
 		state_changed.emit(snapshot_state())
 
@@ -265,8 +270,13 @@ func _ensure_runtime() -> void:
 	runtime.parser.show_pending = pending_placeholder == PendingPlaceholder.SHIMMER
 	runtime.frame_changed.connect(_on_frame_changed)
 	runtime.action_emitted.connect(action.emit)
-	runtime.errors_changed.connect(errors_changed.emit)
+	runtime.errors_changed.connect(_on_errors_changed)
 	runtime.state_changed.connect(state_changed.emit)
+
+
+func _on_errors_changed(errors: Array[Dictionary]) -> void:
+	_has_errors = not errors.is_empty()
+	errors_changed.emit(errors)
 
 
 func _exit_tree() -> void:
@@ -278,7 +288,7 @@ func _detach_runtime() -> void:
 		return
 	runtime.frame_changed.disconnect(_on_frame_changed)
 	runtime.action_emitted.disconnect(action.emit)
-	runtime.errors_changed.disconnect(errors_changed.emit)
+	runtime.errors_changed.disconnect(_on_errors_changed)
 	runtime.state_changed.disconnect(state_changed.emit)
 	runtime.stop()
 	runtime = null
@@ -622,13 +632,15 @@ func _activate(key: String) -> void:
 	var plan: Variant = Controls.action_for(item)
 	if plan != null:
 		var validates := _validates(item, plan)
-		await runtime.dispatch(plan, item.scope, _fields.get(item.scope, []), validates)
+		await runtime.dispatch(plan, item.scope, _fields.get(item.scope, []), validates, item.element.statement_id)
 
 
 func _validates(item: Item, plan: Variant) -> bool:
-	if item.element.props.get("variant", "primary") != "primary":
-		return false
 	if plan is Model.Action:
+		# The bundled Cancel button uses a single conversation action.
+		if plan.steps.size() == 1 and plan.steps[0].name == "ToAssistant" \
+				and plan.steps[0].args == ["Cancel"] and item.element.props.get("label") == "Cancel":
+			return false
 		for step: Model.Step in plan.steps:
 			if step.name == "Run":
 				var target: Dictionary = runtime.frame.statements.get(step.args[0], {})
@@ -637,7 +649,7 @@ func _validates(item: Item, plan: Variant) -> bool:
 			elif step.name not in ["Set", "Reset", "OpenUrl"]:
 				return true
 		return false
-	return true
+	return not plan is Dictionary or plan.get("type") not in ["open_url", "cancel"]
 
 
 func _edit(value: Variant, key: String) -> void:
@@ -645,6 +657,8 @@ func _edit(value: Variant, key: String) -> void:
 		return
 	var item: Item = _items[key]
 	if item.field != null:
+		if item.extra.get("field_pending", false):
+			return
 		runtime.write_field(item.field, value, item.scope)
 	elif item.element.type == "Modal":
 		var binding: Variant = item.element.props.get("open")

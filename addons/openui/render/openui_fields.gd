@@ -65,6 +65,10 @@ static func update(item: Item, runtime: Runtime) -> void:
 				fallback[option.props.name] = option.props.get("defaultChecked", false)
 	var defaults: Variant = props.get("value", fallback)
 	item.field = Model.Field.new(str(props.get("name", "")), TYPES[kind], defaults, props.get("rules", {}))
+	var frame := runtime.frame
+	var provisional := not frame.final and frame.incomplete \
+		and frame.provisional == item.element.statement_id.get_slice(".", 0)
+	item.extra.field_pending = not props.has("name") or (defaults.pending if defaults is Model.Binding else provisional)
 	var value: Variant = runtime.read_field(item.field, item.scope)
 	match kind:
 		"Input":
@@ -72,11 +76,12 @@ static func update(item: Item, runtime: Runtime) -> void:
 			_line_text(input, Values.string(value))
 			input.placeholder_text = str(props.get("placeholder", ""))
 			input.secret = props.get("type") == "password"
-			input.editable = props.has("name") and not (defaults is Model.Binding and defaults.pending)
+			input.editable = not item.extra.field_pending
 		"Select":
 			_choices(item, value)
 		"TextArea":
 			var area := item.control as TextEdit
+			area.editable = not item.extra.field_pending
 			var text := Values.string(value)
 			if area.text != text:
 				var line := area.get_caret_line()

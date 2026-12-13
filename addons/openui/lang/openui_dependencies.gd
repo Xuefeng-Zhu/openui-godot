@@ -52,12 +52,6 @@ class StreamIndex:
 			if _dependents.has(target):
 				pending.append_array(_dependents[target].keys())
 
-	func reach(statements: Dictionary, entry: String) -> Dictionary:
-		if _reach.is_empty() or entry != _entry:
-			_reach = OpenUIDependencies.reachable(statements, entry, refs)
-			_entry = entry
-		return _reach
-
 	func can_cache(name: String, active: Dictionary = {}) -> bool:
 		if _acyclic.has(name):
 			return _acyclic[name]
@@ -93,7 +87,8 @@ static func references(expression: Dictionary) -> Array[String]:
 				var args: Array = current.args
 				for index: int in range(args.size() - 1, -1, -1):
 					var locals := scope
-					if current.function and current.name == "Each" and index == 2 							and args[1].kind == "literal" and args[1].value is String:
+					if current.function and current.name == "Each" and index == 2 \
+							and args[1].kind == "literal" and args[1].value is String:
 						locals = scope.duplicate()
 						locals[args[1].value] = true
 					pending.append([args[index], locals])
@@ -118,13 +113,15 @@ static func references(expression: Dictionary) -> Array[String]:
 
 
 static func reachable(statements: Dictionary, entry: String, refs: Dictionary,
-		for_merge: bool = false) -> Dictionary:
+		for_merge: bool = false, index: StreamIndex = null) -> Dictionary:
+	if index != null and not index._reach.is_empty() and entry == index._entry:
+		return index._reach
 	var roots: Array[String] = []
 	if not entry.is_empty():
 		roots.append(entry)
 	for name: String in statements:
 		var kind: String = statements[name].kind
-		if name != entry and (kind == "state" or (not for_merge and kind != "value")):
+		if name != entry and kind != "value":
 			roots.append(name)
 	var reached := {}
 	var active := {}
@@ -150,7 +147,11 @@ static func reachable(statements: Dictionary, entry: String, refs: Dictionary,
 						and (not statements.has(target) or statements[target].kind == "value"):
 					children.append(target)
 			_enqueue(pending, children)
-	return {"reached": reached, "unresolved": unresolved}
+	var result := {"reached": reached, "unresolved": unresolved}
+	if index != null:
+		index._reach = result
+		index._entry = entry
+	return result
 
 
 static func _enqueue(pending: Array, names: Array) -> void:
