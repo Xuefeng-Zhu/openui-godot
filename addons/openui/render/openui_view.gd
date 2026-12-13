@@ -486,7 +486,7 @@ func _visit(element: Model.Element, key: String, parent: Control, scope: String,
 	# Showing a hidden page selects it and steals focus from the active tab.
 	if parent is TabContainer:
 		parent.set_tab_title(index, str(element.props.get("trigger", "…")))
-	else:
+	elif element.type != "Callout":
 		item.shell.show()
 	if _live_visits == live_visits:
 		item.reusable_span = _draw_order.size() - item.draw_index
