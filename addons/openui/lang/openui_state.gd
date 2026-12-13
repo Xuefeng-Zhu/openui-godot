@@ -13,6 +13,7 @@ var _defaults := {}
 var _completed := {}
 var _provisional := {}
 var _forms: Dictionary
+var _invalid_bindings := {}
 
 
 func _init(restored: Dictionary = {}, forms: Dictionary = {}) -> void:
@@ -43,6 +44,11 @@ func write(name: String, value: Variant) -> void:
 		changed = changed or not _written.has(name)
 		_written[name] = true
 		_store_variable(name, value)
+		# Recheck only fields already showing an error, including writes from Set and Reset.
+		for scope: String in _invalid_bindings:
+			for field: Model.Field in _invalid_bindings[scope].values():
+				if field.value.name == name:
+					_check_field(field, value, scope)
 
 
 func _store_variable(name: String, value: Variant) -> void:
@@ -90,6 +96,7 @@ func read_field(field: Model.Field, scope: String) -> Variant:
 
 func validate(fields: Array, scope: String) -> bool:
 	field_errors[scope] = {}
+	_invalid_bindings.erase(scope)
 	for field: Model.Field in fields:
 		_check_field(field, read_field(field, scope), scope)
 	return field_errors[scope].is_empty()
@@ -98,11 +105,17 @@ func validate(fields: Array, scope: String) -> bool:
 func _check_field(field: Model.Field, value: Variant, scope: String) -> void:
 	if not field_errors.has(scope):
 		field_errors[scope] = {}
+	if _invalid_bindings.has(scope):
+		_invalid_bindings[scope].erase(field.name)
 	var error := Validation.check(value, field.rules)
 	if error.is_empty():
 		field_errors[scope].erase(field.name)
 	else:
 		field_errors[scope][field.name] = error
+		if field.value is Model.Binding:
+			if not _invalid_bindings.has(scope):
+				_invalid_bindings[scope] = {}
+			_invalid_bindings[scope][field.name] = field
 
 
 func form_state(scope: String, controls: Array) -> Dictionary:
@@ -143,6 +156,7 @@ func restore(data: Dictionary) -> void:
 		if values.has(name):
 			_completed[name] = true
 	field_errors.clear()
+	_invalid_bindings.clear()
 	changed = changed or previous != snapshot()
 
 

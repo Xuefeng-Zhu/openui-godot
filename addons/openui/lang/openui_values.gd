@@ -97,6 +97,14 @@ static func _number_text(value: float) -> String:
 	var sign_text := "-" if value < 0 else ""
 	# A round-trip check avoids extending short decimals with binary rounding noise.
 	var exponent := floori(log(magnitude) / log(10.0))
+	# Scaling a fraction before rounding can change its last significant digit.
+	if magnitude >= 1e-6 and magnitude < 1.0:
+		var fraction := ""
+		for places: int in range(maxi(1, -exponent), 17 - exponent):
+			fraction = String.num(magnitude, places)
+			if fraction.to_float() == magnitude:
+				break
+		return sign_text + fraction
 	var scale := pow(10.0, clampi(exponent, -308, 308))
 	var coefficient := magnitude / scale
 	exponent = clampi(exponent, -308, 308)
@@ -274,7 +282,7 @@ static func _filter(items: Array, field: String, operator: String, target: Varia
 		if operator == "contains":
 			if string(target) in string(value):
 				result.append(item)
-		elif binary(operator, value, target) == true and operator in ["==", "!=", ">", "<", ">=", "<="]:
+		elif operator in ["==", "!=", ">", "<", ">=", "<="] and binary(operator, value, target):
 			result.append(item)
 	return result
 

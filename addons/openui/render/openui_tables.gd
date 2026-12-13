@@ -86,29 +86,40 @@ static func _editable(item: Item, columns: Array, value: Variant) -> void:
 	var grid: GridContainer = item.extra.grid
 	var rows: Array = value if value is Array else []
 	var ids: Array = []
-	for row: Dictionary in rows:
-		ids.append(row.get("id"))
+	# Compact the grid only. Callbacks must address the original sparse data.
+	var row_indices: Array[int] = []
+	var column_indices: Array[int] = []
+	for index: int in rows.size():
+		if rows[index] is Dictionary:
+			row_indices.append(index)
+			ids.append([index, rows[index].get("id")])
+	for index: int in columns.size():
+		if columns[index] is Dictionary:
+			column_indices.append(index)
 	var layout := [columns, ids]
 	if layout != item.extra.get("layout"):
 		for child: Node in grid.get_children():
 			grid.remove_child(child)
 			child.queue_free()
 		item.extra.layout = layout
-		grid.columns = maxi(1, columns.size())
-		for column: Dictionary in columns:
+		grid.columns = maxi(1, column_indices.size())
+		for index: int in column_indices:
+			var column: Dictionary = columns[index]
 			var label := Label.new()
 			label.text = str(column.get("header", column.get("key", "")))
 			grid.add_child(label)
-		for row_index: int in rows.size():
-			for column_index: int in columns.size():
+		for row_index: int in row_indices:
+			for column_index: int in column_indices:
 				var cell := _cell(columns[column_index], _write.bind(grid, row_index, column_index, item.extra.edit))
 				cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 				grid.add_child(cell)
 	grid.set_meta("rows", rows)
-	for row_index: int in rows.size():
+	var offset := column_indices.size()
+	for row_index: int in row_indices:
 		var cells: Array = rows[row_index].get("values", [])
-		for column_index: int in columns.size():
-			var cell := grid.get_child((row_index + 1) * grid.columns + column_index) as Control
+		for column_index: int in column_indices:
+			var cell := grid.get_child(offset) as Control
+			offset += 1
 			var data: Variant = cells[column_index] if column_index < cells.size() else null
 			if cell is LineEdit and cell.text != Values.string(data):
 				cell.text = Values.string(data)
@@ -135,7 +146,9 @@ static func _cell(column: Dictionary, change: Callable) -> Control:
 			return number
 		"select":
 			var select := OptionButton.new()
-			for option: Dictionary in column.get("options", []):
+			for option: Variant in column.get("options", []):
+				if not option is Dictionary:
+					continue
 				select.add_item(str(option.get("label", "")))
 				select.set_item_metadata(select.item_count - 1, option.get("value"))
 			select.item_selected.connect(func(index: int) -> void: change.call(select.get_item_metadata(index)))

@@ -60,6 +60,7 @@ func _run() -> void:
 	var signal_failures: Array[String] = await _check_submit_and_select()
 	signal_failures.append_array(await _check_query_and_mutation_validation())
 	signal_failures.append_array(_check_rejected_custom_actions())
+	signal_failures.append_array(_check_signup_and_bindings())
 	for failure: String in signal_failures:
 		printerr("FAIL native field signals: ", failure)
 	print("OpenUI native field signals: ", "passed" if signal_failures.is_empty() else "failed")
@@ -412,6 +413,70 @@ save = Button("Save")
 		}}}
 		if events.size() != 1 or not Suite.subset(expected, events[0]):
 			failures.append("Expected one submit with both field values, got %s" % [events])
+	view.free()
+	return failures
+
+
+func _check_signup_and_bindings() -> Array[String]:
+	var failures: Array[String] = []
+	var events: Array = []
+	var view := View.new()
+	view.animate = false
+	root.add_child(view)
+	view.action.connect(func(event: Dictionary) -> void: events.append(event))
+	var signup := """root = Stack([title, form])
+title = TextContent("Sign up", "large-heavy")
+form = Form("signup", actions, [nameField, emailField])
+nameField = FormControl("Name", Input("name", "Your name", "text", {required: true}))
+emailField = FormControl("Email", Input("email", "you@example.com", "email", {required: true, email: true}))
+actions = Buttons([submitBtn, cancelBtn], "row")
+submitBtn = Button("Submit", @ToAssistant("Sign me up"), "primary")
+cancelBtn = Button("Cancel", @ToAssistant("Cancel sign up"), "secondary")"""
+	for line: String in signup.split("\n"):
+		view.push(line + "\n")
+		view.flush_pending_render()
+	var submit := view.control_for("submitBtn") as Button
+	var cancel := view.control_for("cancelBtn") as Button
+	Suite.compare(true, submit.disabled and cancel.disabled, "streamed buttons disabled", failures)
+	view.end()
+	submit.pressed.emit()
+	Suite.compare(2, view.runtime.field_errors("signup").size(), "required fields", failures)
+	cancel.pressed.emit()
+	Suite.compare(true, events.size() == 1 and events[0].humanFriendlyMessage == "Cancel sign up",
+		"cancel blank signup", failures)
+	events.clear()
+	var inputs := view.find_children("*", "LineEdit", true, false)
+	if inputs.size() == 2:
+		inputs[0].text_changed.emit("Ada")
+		inputs[1].text_changed.emit("bad")
+		submit.pressed.emit()
+		Suite.compare(["email"], view.runtime.field_errors("signup").keys(), "only invalid email", failures)
+		inputs[1].text_changed.emit("ada@example.org")
+		submit.pressed.emit()
+		var expected := {"formName": "signup", "humanFriendlyMessage": "Sign me up",
+			"formState": {"signup": {"name": {"value": "Ada", "componentType": "input"},
+				"email": {"value": "ada@example.org", "componentType": "input"}}}}
+		Suite.compare(true, events.size() == 1 and Suite.subset(expected, events[0]), "scoped signup", failures)
+	else:
+		failures.append("Expected two signup fields")
+	view.reset()
+	events.clear()
+	view.cancel_button_ids.append("leave")
+	view.set_response("""root = Stack([entry,submit,fill,leave])
+$q = ""
+entry = Input("q",null,null,{required:true},$q = "prefix-" + $value)
+submit = Button("Submit", @ToAssistant("Send"))
+fill = Button("Fill", @Set($q,"filled"))
+leave = Button("Leave", @ToAssistant("Go back"),"secondary")""")
+	(view.control_for("submit") as Button).pressed.emit()
+	Suite.compare(["q"], view.runtime.field_errors().keys(), "blank binding", failures)
+	(view.control_for("leave") as Button).pressed.emit()
+	Suite.compare(true, events.size() == 1 and events[0].humanFriendlyMessage == "Go back",
+		"host-designated cancel action", failures)
+	(view.control_for("fill") as Button).pressed.emit()
+	Suite.compare({}, view.runtime.field_errors(), "Set rechecks an existing error", failures)
+	(view.control_for("entry") as LineEdit).text_changed.emit("Ada")
+	Suite.compare("prefix-Ada", view.runtime.frame.state.get("$q"), "assignment evaluates $value", failures)
 	view.free()
 	return failures
 

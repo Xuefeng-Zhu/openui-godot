@@ -22,6 +22,7 @@ class Element:
 class Binding:
 	var name: String
 	var pending: bool
+	var transform: Deferred
 
 	func _init(variable: String, is_pending: bool = false) -> void:
 		name = variable
@@ -94,6 +95,7 @@ class Result:
 	var source := ""
 	var provisional := ""
 	var query_dependencies: Dictionary = {}
+	var query_order: Array[String] = []
 	var query_state_reads: Dictionary = {}
 	var cyclic_queries: Dictionary = {}
 	var parser_errors: Array[Dictionary] = []

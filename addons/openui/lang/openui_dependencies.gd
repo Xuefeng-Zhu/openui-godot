@@ -82,7 +82,9 @@ static func references(expression: Dictionary) -> Array[String]:
 					names.append(current.name)
 			"assign":
 				names.append(current.name)
-				children = [current.value]
+				var locals := scope.duplicate()
+				locals["$value"] = true
+				pending.append([current.value, locals])
 			"call":
 				var args: Array = current.args
 				for index: int in range(args.size() - 1, -1, -1):
@@ -181,7 +183,7 @@ static func query_reads(call: Dictionary, statements: Dictionary, refs: Dictiona
 
 
 ## Iterative Kosaraju traversal keeps long chains off the GDScript stack.
-static func query_cycles(graph: Dictionary) -> Array:
+static func query_cycles(graph: Dictionary, finished: Array[String] = []) -> Array:
 	var reverse := {}
 	for name: String in graph:
 		reverse[name] = []
@@ -189,7 +191,7 @@ static func query_cycles(graph: Dictionary) -> Array:
 		for dependency: String in graph[name]:
 			reverse[dependency].append(name)
 	var seen := {}
-	var finished: Array[String] = []
+	# DFS finishes dependencies before their readers. Keep this order for refresh.
 	for name: String in graph:
 		var pending: Array = [[name, false]]
 		while not pending.is_empty():
@@ -202,9 +204,9 @@ static func query_cycles(graph: Dictionary) -> Array:
 				pending.append([target, true])
 				_enqueue(pending, graph[target])
 	seen.clear()
-	finished.reverse()
 	var cycles: Array = []
-	for name: String in finished:
+	for index: int in range(finished.size() - 1, -1, -1):
+		var name := finished[index]
 		var group: Array[String] = []
 		var neighbors: Array = [name]
 		while not neighbors.is_empty():

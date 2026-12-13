@@ -224,7 +224,7 @@ func _build(raw: Dictionary, source: String, has_text: bool, incomplete: bool, f
 					index.reads[name] = reads
 			program.query_dependencies[name] = reads.queries
 			program.query_state_reads[name] = reads.state
-	for cycle: Array in Dependencies.query_cycles(program.query_dependencies):
+	for cycle: Array in Dependencies.query_cycles(program.query_dependencies, program.query_order):
 		for name: String in cycle:
 			program.cyclic_queries[name] = true
 		program.parser_errors.append(Diagnostic.make("parser", "query-cycle",
@@ -286,6 +286,7 @@ func evaluate(program: Model.Result, state: Dictionary, tool_data: Dictionary = 
 	result.unresolved = program.unresolved
 	result.orphans = program.orphans
 	result.query_dependencies = program.query_dependencies
+	result.query_order = program.query_order
 	result.query_state_reads = program.query_state_reads
 	result.cyclic_queries = program.cyclic_queries
 	result.defaults = program.defaults

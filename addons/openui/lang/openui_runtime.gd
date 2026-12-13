@@ -161,6 +161,13 @@ func read(value: Variant) -> Variant:
 
 
 func write_field(field: Model.Field, value: Variant, scope: String = "") -> Model.Result:
+	if field.value is Model.Binding and field.value.transform != null:
+		var transform: Model.Deferred = field.value.transform
+		var locals := transform.locals.duplicate()
+		locals["$value"] = value
+		var evaluator := _evaluator()
+		value = evaluator.deferred(Model.Deferred.new(transform.expression, locals, transform.statement_id))
+		_action_errors = evaluator.errors
 	_state.write_field(field, value, scope)
 	return _update()
 

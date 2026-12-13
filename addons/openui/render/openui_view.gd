@@ -43,6 +43,8 @@ class QueryStatusRow extends PanelContainer:
 
 ## Register tool Callables here. Set library and functions before the first response.
 var tools: Provider = Provider.new()
+## Named buttons that cancel via a single ToAssistant step without submitting the form.
+var cancel_button_ids: Array[String] = []
 var library: Library
 var functions: Dictionary = {}
 ## Disable automatic HTTP requests when previewing offline or running tests.
@@ -428,7 +430,8 @@ func _visit(element: Model.Element, key: String, parent: Control, scope: String,
 				return
 			element = item.element
 			custom = builders.has(element.type)
-	elif item.element != null and item.element.type != element.type:
+	elif item.element != null and (item.element.type != element.type or (
+			element.type == "Separator" and (item.control is VSeparator) != (element.props.get("orientation") == "vertical"))):
 		item.clear()
 	item.element = element
 	item.scope = str(element.props.get("name", "")) if element.type == "Form" else scope
@@ -439,7 +442,8 @@ func _visit(element: Model.Element, key: String, parent: Control, scope: String,
 		item.update_placeholder(animate, theme if theme != null else Palette.create(light_theme))
 	if element.type.is_empty() or (custom and element.pending):
 		_live_visits += 1
-		item.shell.show()
+		if not parent is TabContainer:
+			item.shell.show()
 		item.placeholder.show()
 		if item.control != null:
 			item.control.hide()
@@ -479,11 +483,11 @@ func _visit(element: Model.Element, key: String, parent: Control, scope: String,
 			item.extra.erase("dismissed")
 		item.control.configure(str(element.props.get("title", "")), str(element.props.get("size", "md")),
 			requested and not item.extra.get("dismissed", false))
-		item.shell.show()
-	else:
-		item.shell.show()
+	# Showing a hidden page selects it and steals focus from the active tab.
 	if parent is TabContainer:
 		parent.set_tab_title(index, str(element.props.get("trigger", "…")))
+	else:
+		item.shell.show()
 	if _live_visits == live_visits:
 		item.reusable_span = _draw_order.size() - item.draw_index
 
@@ -619,8 +623,22 @@ func _mount_children(elements: Array, key: String, slot: String, parent: Control
 		var id := JSON.stringify([slot, child.statement_id])
 		var child_key := "%s/%s:%d" % [key, id, occurrence]
 		_visit(child, child_key, parent, scope, index)
+		if child.type in Controls.Sections.CARDS and _items[key].element.type in Controls.Sections.BLOCKS:
+			var block: Item = _items[key]
+			Controls.Sections.configure_card(_items[child_key], index, block.element.props.has("action"),
+				runtime.frame.final, _activate_card.bind(key, child_key))
 		index += 1
 	return index
+
+
+func _activate_card(key: String, child_key: String) -> void:
+	if _applying or not _items.has(key) or not _items.has(child_key) or not runtime.frame.final:
+		return
+	var block: Item = _items[key]
+	var plan: Variant = Controls.Sections.card_action(_items[child_key], Controls.action_for(block))
+	if plan != null:
+		await runtime.dispatch(plan, block.scope, _fields.get(block.scope, []), _validates(block, plan),
+			block.element.statement_id)
 
 
 func _activate(key: String) -> void:
@@ -637,10 +655,11 @@ func _activate(key: String) -> void:
 
 func _validates(item: Item, plan: Variant) -> bool:
 	if plan is Model.Action:
-		# The bundled Cancel button uses a single conversation action.
-		if plan.steps.size() == 1 and plan.steps[0].name == "ToAssistant" \
-				and plan.steps[0].args == ["Cancel"] and item.element.props.get("label") == "Cancel":
-			return false
+		if item.element.type == "Button" and plan.steps.size() == 1 and plan.steps[0].name == "ToAssistant":
+			var message: String = plan.steps[0].args[0]
+			if item.element.statement_id in cancel_button_ids or (item.element.props.get("label") == "Cancel"
+					and (message == "Cancel" or message.begins_with("Cancel "))):
+				return false
 		for step: Model.Step in plan.steps:
 			if step.name == "Run":
 				var target: Dictionary = runtime.frame.statements.get(step.args[0], {})

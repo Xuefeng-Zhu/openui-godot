@@ -160,6 +160,20 @@ Controls keep showing query defaults or the last successful data while the
 query runs. Hosts can inspect `view.runtime.query_status(name)` and call
 `view.runtime.retry_query(name)` from their own controls.
 
+## Form actions and binding expressions
+
+Submit buttons validate the fields in their form, including secondary buttons.
+A button labeled `Cancel` can send a single `@ToAssistant("Cancel")` or a
+message starting with `Cancel `, such as `Cancel sign up`, without validation.
+For another label or language, add its statement ID to
+`view.cancel_button_ids`. This exemption applies only to a single
+`@ToAssistant` step.
+
+A field can bind directly to a variable or use an assignment expression.
+For example, `Input("q", null, null, null, $q = "prefix-" + $value)` reads
+from `$q` and evaluates the expression with the edited text as `$value`
+on each write.
+
 ## Register custom Controls
 
 Create an `OpenUILibrary` for your game and register components before mounting
@@ -355,7 +369,7 @@ then run a suite with `godot --headless --path . --script res://tests/run_confor
 The workflow runs all twelve `tests/run_*.gd` scripts. They use local fixtures,
 fake transports, and loopback sockets. [Godot tests workflow](.github/workflows/test.yml)
 
-| Suite | Godot 4.3 |
+| Suite | Godot 4.3 at `0a19e04` |
 | --- | ---: |
 | OpenUI Lang 1.0 level 1 | 59/59 |
 | Final batch equality across chunk partitions | 24/24 |

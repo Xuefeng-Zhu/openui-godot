@@ -19,6 +19,7 @@ class Query:
 	var ticket := 0
 	var loading := false
 	var forced := false
+	var blocked := false
 	var error: Dictionary = {}
 	var timer: SceneTreeTimer
 	var timeout_callback: Callable
@@ -106,7 +107,7 @@ func refresh() -> void:
 	while _requested and _enabled and _program.final:
 		_requested = false
 		var generation := _generation
-		for name: String in _queries.keys():
+		for name: String in _program.query_order:
 			if generation != _generation:
 				break
 			_refresh_one(name)
@@ -116,7 +117,8 @@ func refresh() -> void:
 func _refresh_one(name: String) -> void:
 	var query: Query = _queries[name]
 	var invocation := _invocation(name, query)
-	if invocation.is_empty():
+	query.blocked = invocation.is_empty()
+	if query.blocked:
 		if query.loading:
 			_invalidate_fetch(query)
 			changed.emit()
@@ -136,7 +138,7 @@ func _invocation(name: String, query: Query) -> Dictionary:
 	var revisions := {}
 	for dependency: String in _program.query_dependencies.get(name, []):
 		var predecessor: Query = _queries[dependency]
-		if not predecessor.has_data or predecessor.loading or not predecessor.error.is_empty():
+		if predecessor.blocked or not predecessor.has_data or predecessor.loading or not predecessor.error.is_empty():
 			return {}
 		revisions[dependency] = predecessor.revision
 	var invocation: Dictionary = _evaluate.call(query.expression, name)

@@ -46,6 +46,11 @@ func _run() -> void:
 	streaming += _check_omit()
 	streaming += _check_literal_children()
 	var nullable := _check_nullable_lists()
+	var retained := await _check_tab_focus()
+	retained += _check_separators()
+	retained += _check_recovered_edits()
+	retained += _check_sparse_tables()
+	retained += await _check_card_actions()
 	streaming += _check_missing_operand()
 	streaming += _check_reused_text()
 	streaming += _check_equivalent_subtrees()
@@ -53,6 +58,7 @@ func _run() -> void:
 	var examples: int = await _check_examples()
 	var signatures: int = await _check_signatures()
 	var status := Suite.report("OpenUI native streaming and links", streaming, 30, 30)
+	status |= Suite.report("OpenUI retained native controls", retained, 10, 10)
 	status |= Suite.report("OpenUI nullable native lists", nullable, 7, 7)
 	var example_count: int = _library.document.promptOptions.examples.size()
 	status |= Suite.report("OpenUI bundled examples", examples, example_count, 6)
@@ -389,6 +395,133 @@ submit = Button("Send")
 	return passed
 
 
+func _check_tab_focus() -> int:
+	var view := _mount()
+	view.push('root = Tabs([TabItem("one","Summary",[entry]),TabItem("two","Details",[Input("other")])])\n'
+		+ 'entry = Input("name")\n')
+	view.flush_pending_render()
+	await process_frame
+	var tabs := view.control_for("root") as TabContainer
+	var input := view.control_for("entry") as LineEdit
+	var passed := _expect(tabs != null and input != null and tabs.current_tab == 0
+		and tabs.get_tab_title(0) == "Summary" and tabs.get_tab_control(0).find_children("*", "Label", true, false)
+			.all(func(label: Label) -> bool: return label.text not in ["one", "Summary"]), "only tab content in body")
+	if tabs != null and input != null:
+		tabs.current_tab = 0
+		input.grab_focus()
+		for letter: String in ["a", "b"]:
+			var event := InputEventKey.new()
+			event.pressed = true
+			event.keycode = KEY_A if letter == "a" else KEY_B
+			event.unicode = letter.unicode_at(0)
+			root.push_input(event)
+			event.pressed = false
+			root.push_input(event)
+			await process_frame
+		view.push('extra = TextContent("Unrelated")')
+		view.flush_pending_render()
+		view.end()
+		passed += _expect(tabs.current_tab == 0 and input.has_focus() and input.text == "ab"
+			and view.control_for("entry") == input, "typing, unrelated chunks and end retain tab focus")
+	view.free()
+	return passed
+
+
+func _check_separators() -> int:
+	var view := _mount()
+	var source := 'root = Separator("vertical")'
+	var batch := view.set_response(source)
+	var matches := view.control_for("root") is VSeparator
+	for split: int in range(1, source.length()):
+		view.reset()
+		view.push(source.left(split))
+		view.flush_pending_render()
+		view.push(source.substr(split))
+		view.flush_pending_render()
+		var final := view.end()
+		matches = matches and final.summary() == batch.summary() and view.control_for("root") is VSeparator
+	view.free()
+	return _expect(matches, "vertical separator matches batch at every split")
+
+
+func _check_recovered_edits() -> int:
+	var passed := 0
+	for tail: String in ['"old"', '"old', "'old"]:
+		var view := _mount()
+		view.push('root = Stack([title])\ntitle = TextContent(' + tail)
+		view.end()
+		var old := view.control_for("title") as RichTextLabel
+		var editing := view.begin_edit()
+		view.push('root = Stack([title, more])\nmore = TextContent("new")')
+		var buffered := view.control_for("more") == null and old != null and old.get_parsed_text() == "old"
+		var final := view.end()
+		var more := view.control_for("more") as RichTextLabel
+		passed += _expect(editing and buffered and final.errors.is_empty() and final.unresolved.is_empty()
+			and view.control_for("title") == old and more != null and more.get_parsed_text() == "new",
+			"append after recovered tail " + tail)
+		view.free()
+	return passed
+
+
+func _check_sparse_tables() -> int:
+	var passed := 0
+	for sparse: bool in [false, true]:
+		var view := _mount()
+		var columns := '[null,{type:"text"}]' if sparse else '[{type:"text"}]'
+		var values := '["skip","OK"]' if sparse else '["OK"]'
+		view.push('root = Stack([table,sibling])\nsibling = TextContent("Kept")\n'
+			+ 'table = EditableTable("test",' + columns + ',[null,{id:"a",values:' + values + '}])')
+		view.flush_pending_render()
+		var frame := view.end()
+		var cells := view.find_children("*", "LineEdit", true, false)
+		var valid: bool = cells.size() == 1 and cells[0].text == "OK"
+		if valid:
+			cells[0].text_changed.emit("Edited")
+			var rows: Array = view.runtime.read_field(view._by_id.table.field)
+			valid = rows[0] == null and rows[1].values == (["skip", "Edited"] if sparse else ["Edited"])
+		passed += _expect(valid and frame.errors.is_empty() and view.control_for("sibling") != null,
+			"null entries skipped without shifting editable coordinates")
+		view.free()
+	return passed
+
+
+func _check_card_actions() -> int:
+	var view := _mount()
+	var events: Array = []
+	view.action.connect(func(event: Dictionary) -> void: events.append(event))
+	view.push('root = ContextCardBlock([a,b],"grid",true,@ToAssistant("Choose","Details"))\n'
+		+ 'a = ContextCardItem("x","First")\nb = ContextCardItem("y","Second","Body")')
+	view.flush_pending_render()
+	var cards := view.find_children("*", "Button", true, false)
+	var passed := 0
+	if cards.size() == 2:
+		var button := cards[1] as Button
+		button.pressed.emit()
+		passed += _expect(button.disabled and events.is_empty(), "card actions disabled until end")
+		view.end()
+		await process_frame
+		await process_frame
+		button.grab_focus()
+		for down: bool in [true, false]:
+			var key := InputEventKey.new()
+			key.keycode = KEY_ENTER
+			key.pressed = down
+			root.push_input(key)
+		var keyboard := events.size() == 1
+		for down: bool in [true, false]:
+			var click := InputEventMouseButton.new()
+			click.button_index = MOUSE_BUTTON_LEFT
+			click.position = button.get_global_rect().get_center()
+			click.pressed = down
+			root.push_input(click, true)
+		passed += _expect(keyboard and events.size() == 2 and events[0].params == events[1].params
+			and events[0].params.context.begins_with("Details\nSelected item: ")
+			and '"itemIndex":1' in events[0].params.context and '"itemId":"y"' in events[0].params.context
+			and view.control_for("root").get_child_count() == 2, "one contextual event per activation")
+	view.free()
+	return passed
+
+
 func _check_examples() -> int:
 	var passed := 0
 	for example: String in _library.document.promptOptions.examples:
@@ -396,6 +529,7 @@ func _check_examples() -> int:
 		var source := example.substr(example.find("\n\n") + 2)
 		for offset: int in range(0, source.length(), 59):
 			view.push(source.substr(offset, 59))
+			view.flush_pending_render()
 		var frame := view.end()
 		await process_frame
 		passed += _expect(view.control_for(frame.entry) != null and frame.errors.is_empty(),
@@ -418,6 +552,12 @@ func _sample_control(view: View, kind: String) -> bool:
 		"Input": return control is LineEdit and control.placeholder_text == "Full name"
 		"Select": return control is OptionButton and control.item_count >= 2
 		"TextContent": return control is RichTextLabel and "Update" in control.get_parsed_text()
+		"Tabs": return control is TabContainer and control.current_tab == 0 and control.get_tab_count() == 2
+		"TabItem", "AccordionItem":
+			return _nullable_contents(control, "RichTextLabel") == (["Summary"] if kind == "TabItem" else [null]) \
+				and control.find_children("*", "Label", true, false).is_empty()
+		"ContextCardBlock": return control is GridContainer and control.get_child_count() == 2
+		"Separator": return control is HSeparator
 		"Card": return control is PanelContainer
 		"FormControl": return control is VBoxContainer and view._by_id["root"].body == control
 	var caption: Label = view._by_id["root"].extra.get("caption")

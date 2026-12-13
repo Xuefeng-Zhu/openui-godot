@@ -145,14 +145,64 @@ static func update(item: Item, runtime: Runtime, load_images: bool) -> void:
 			if kind == "ContextCardItem":
 				var title: Variant = props.get("title")
 				_set_caption(item, title if title is String else "", Values.string(props.get("body")), true)
-				if props.get("bgColor") == "gray":
-					item.control.theme_type_variation = &"OpenUIInset"
+				item.control.theme_type_variation = &"OpenUIInset" if props.get("bgColor") == "gray" else &""
 		"_CarouselSlide":
 			item.control.custom_minimum_size.x = Palette.metric(item.control, "slide_width", "OpenUICarousel")
 		_:
 			if kind in BLOCKS:
 				var grid := item.control as GridContainer
 				grid.columns = 1 if props.get("layout") == "carousel" else 2
+
+
+static func configure_card(item: Item, index: int, clickable: bool, final: bool, activate: Callable) -> void:
+	var button: Button = item.extra.get("activate")
+	if button == null and clickable and item.control is PanelContainer:
+		button = Button.new()
+		button.pressed.connect(activate)
+		item.extra.activate = button
+	if button != null:
+		# A link can arrive after the first chunk. Keep links and embedded buttons accessible.
+		var overlay := item.element.type == "ContextCardItem" and "](" not in str(item.element.props.get("body", ""))
+		var parent := item.control if overlay else item.control.get_child(0)
+		if button.get_parent() == null:
+			parent.add_child(button)
+		elif button.get_parent() != parent:
+			button.reparent(parent, false)
+		button.flat = overlay
+		button.text = "" if overlay else "Select"
+		item.extra.card_index = index
+		button.visible = clickable
+		button.disabled = not final
+		button.tooltip_text = "Select card %d" % (index + 1)
+
+
+static func card_action(item: Item, plan: Variant) -> Variant:
+	var props := item.element.props
+	var context := {"itemIndex": item.extra.card_index}
+	for key: String in ["id", "title", "body", "bgColor", "bgImageSrc", "bgImageAlt"]:
+		if props.has(key):
+			var value: Variant = props[key]
+			if key == "title" and value is Model.Element:
+				value = value.props.get("text", "")
+			if value is String:
+				context["item" + key.left(1).to_upper() + key.substr(1)] = value
+	if plan is Dictionary:
+		var legacy: Dictionary = plan.duplicate(true)
+		legacy.params = legacy.params.merged(context, true) if legacy.get("params") is Dictionary else context
+		return legacy
+	if not plan is Model.Action:
+		return null
+	var suffix := "Selected item: " + JSON.stringify(context)
+	var steps: Array = []
+	for step: Model.Step in plan.steps:
+		if step.name != "ToAssistant":
+			steps.append(step)
+			continue
+		var prefix := ""
+		if step.args.size() > 1 and step.args[1] != null:
+			prefix = (step.args[1] if step.args[1] is String else JSON.stringify(step.args[1])) + "\n"
+		steps.append(Model.Step.new(step.name, [step.args[0], prefix + suffix]))
+	return Model.Action.new(steps)
 
 
 static func slots(item: Item) -> Dictionary:
@@ -180,13 +230,26 @@ static func slots(item: Item) -> Dictionary:
 				images.append(Model.Element.new("ImageBlock", {"src": image.get("src", ""), "alt": image.get("alt", image.get("details", ""))},
 					"%s.image%d" % [item.element.statement_id, images.size()]))
 			return {"images": images}
+		"Tabs", "Accordion", "Steps", "ListBlock":
+			return {"items": props.get("items")}
+		"TabItem", "AccordionItem":
+			return {"content": props.get("content")}
+		"Modal", "_CarouselSlide":
+			return {"children": props.get("children")}
+		"SnippetCardItem":
+			return {"lhs": props.get("lhs"), "rhs": props.get("rhs")}
+		"OverviewCardItem":
+			return {"top": props.get("top"), "bottom": props.get("bottom")}
+		"VisualCardItem":
+			return {"body": props.get("body"), "tag": props.get("tag")}
 		"ContextCardItem":
-			return {"title": props.get("title")}
+			var title: Variant = props.get("title")
+			return {"title": title} if title is Model.Element else {}
 		"CompositeCardItem":
 			var footer: Dictionary = props.get("footer", {})
 			return {"header": props.get("header"), "body": props.get("body"), "footer": [footer.get("price"), footer.get("button")]}
 		_:
-			return props
+			return {"items": props.get("items")} if item.element.type in BLOCKS else {}
 
 
 static func _caption(item: Item, box: Control, open_link: Callable) -> void:

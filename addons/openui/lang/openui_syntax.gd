@@ -76,16 +76,22 @@ func scan(source: String, stream_source: String = "") -> Scan:
 					branches.pop_back()
 		line.append(token)
 	result.incomplete = lexed.open_string or not brackets.is_empty()
+	# Keep a reparsable statement for merge without changing the stream offsets.
+	if lexed.open_string and stream_source.is_empty():
+		var last: Lexer.Token = line.back()
+		_source = source.left(last.start) + JSON.stringify(last.value)
 	brackets.reverse()
 	for closing: String in brackets:
 		line.append(Lexer.Token.new(closing, closing, source.length(), source.length()))
-	result.tail = _statement(line, source.length(), result.tail_errors)
+	if stream_source.is_empty() and not brackets.is_empty():
+		_source += "".join(brackets)
+	result.tail = _statement(line, _source.length(), result.tail_errors, stream_source.is_empty())
 	_tokens = []
 	_source = ""
 	return result
 
 
-func _statement(line: Array[Lexer.Token], end: int, errors: Array[Dictionary]) -> Dictionary:
+func _statement(line: Array[Lexer.Token], end: int, errors: Array[Dictionary], stable: bool = true) -> Dictionary:
 	if line.size() < 3 or line[0].kind not in ["name", "state"] or line[1].kind != "=":
 		return {}
 	_tokens = line
@@ -101,6 +107,8 @@ func _statement(line: Array[Lexer.Token], end: int, errors: Array[Dictionary]) -
 			"Statement exceeds the expression nesting limit", id))
 		return {}
 	if _failed:
+		if stable:
+			errors.append(Diagnostic.make("parser", Diagnostic.PARSE_EXCEPTION, "Invalid expression in " + id, id))
 		return {}
 	if not _missing_operand.is_empty():
 		errors.append(Diagnostic.make("parser", "missing-operand",

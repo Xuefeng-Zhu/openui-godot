@@ -174,7 +174,8 @@ func _value(ast: Dictionary, ctx: Dictionary, depth: int) -> Variant:
 		"member", "index":
 			return Values.access(_value(ast.value, ctx, next), _value(ast.key, ctx, next), ast.kind == "member")
 		"ternary":
-			return _value(ast.yes if Values.truthy(_value(ast.test, _data_context(ctx), next)) else ast.no, ctx, next)
+			var branch: Dictionary = ast.yes if Values.truthy(_value(ast.test, _data_context(ctx), next)) else ast.no
+			return Values.null_if_omitted(_value(branch, ctx, next))
 		"unary":
 			var value: Variant = _value(ast.value, ctx, next)
 			return not Values.truthy(value) if ast.operator == "!" else -Values.number(value)
@@ -217,7 +218,10 @@ func _component(ast: Dictionary, ctx: Dictionary, depth: int) -> Variant:
 				props[key] = Model.Binding.new(source.name, true)
 				continue
 			if (source.kind == "ref" and source.name.begins_with("$")) or source.kind == "assign":
-				props[key] = Model.Binding.new(source.name)
+				var binding := Model.Binding.new(source.name)
+				if source.kind == "assign":
+					binding.transform = Model.Deferred.new(source.value, ctx.locals, ctx.id, _statements)
+				props[key] = binding
 				continue
 		var value: Variant = _value(source, child, depth) if not source.is_empty() else Model.OMIT
 		var checked := _parameter(value, rule, child, true)

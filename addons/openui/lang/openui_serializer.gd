@@ -19,6 +19,9 @@ class Writer:
 		library = spec
 
 	func collect_dependencies(item: Variant) -> void:
+		if item is Model.Binding and item.transform != null:
+			collect_dependencies(item.transform)
+			return
 		if item is Model.Deferred:
 			var pending := Dependencies.references(item.expression).filter(
 				func(name: String) -> bool: return not item.locals.has(name))
@@ -79,7 +82,7 @@ class Writer:
 			aliases[base] = by_body
 			return name
 		if item is Model.Binding:
-			return item.name
+			return item.name + " = " + value(item.transform) if item.transform != null else item.name
 		if item is Model.Action:
 			var actions := PackedStringArray()
 			for step: Model.Step in item.steps:

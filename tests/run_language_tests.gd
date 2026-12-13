@@ -45,7 +45,7 @@ func _run() -> void:
 		_retain_tools_in_edit, _runtime_evaluates_once, _numeric_keys, _split_marker_and_literal,
 		_each_scope, _missing_operand, _patch_empty_program, _builtin_field_paths, _unicode_strings,
 		_sort_collation, _incremental_source, _stream_dependencies, _stream_equality,
-		_opaque_components, _serialize_deferred_dependencies,
+		_opaque_components, _serialize_deferred_dependencies, _refresh_order, _computed_values,
 	]
 	var passed := 0
 	for test: Callable in tests:
@@ -55,7 +55,7 @@ func _run() -> void:
 			passed += 1
 		else:
 			printerr("FAIL %s\n  %s" % [test.get_method(), "\n  ".join(_failures)])
-	quit(Suite.report("OpenUI language tests", passed, tests.size(), 30))
+	quit(Suite.report("OpenUI language tests", passed, tests.size(), 32))
 
 
 func _expect(actual: Variant, expected: Variant, label: String) -> void:
@@ -433,6 +433,55 @@ func _tool_dependencies() -> void:
 	_expect(calls, [["List", {"term": "A"}], ["Detail", {"id": "A"}],
 		["List", {"term": "B"}], ["Detail", {"id": "B"}]], "query order and arguments")
 	runtime.stop()
+
+
+func _refresh_order() -> void:
+	var source := 'a = Query("source", {term:$term}, {key:""})'
+	var detail := 'b = Query("detail", {key:a.key, term:$term}, {msg:"..."})'
+	for statements: Array in [[source, detail], [detail, source]]:
+		var calls: Array = []
+		var tools := Tools.new()
+		tools.register("source", func(args: Dictionary) -> Dictionary:
+			if args.term == "second":
+				await release_query
+			return {"key": args.term.to_upper()})
+		tools.register("detail", func(args: Dictionary) -> Dictionary:
+			var message: String = args.key + ":" + args.term
+			calls.append(message)
+			return {"msg": message})
+		var runtime := Runtime.new(_library, tools)
+		runtime.load_source('$term = "first"\nroot = Text(b.msg)\n' + "\n".join(statements))
+		runtime.start()
+		runtime.set_state("$term", "second")
+		_expect(runtime.frame.root.props.text, "FIRST:first", "retain the last consistent detail")
+		release_query.emit()
+		await process_frame
+		_expect(calls, ["FIRST:first", "SECOND:second"], "one detail per source revision")
+		_expect(runtime.frame.root.props.text, "SECOND:second", "resolved detail")
+		runtime.stop()
+
+
+func _computed_values() -> void:
+	var parser := Parser.new()
+	for pair: Array in [["missing", "0"], ["null", "1"], ["false ? 1 : missing", "1"]]:
+		var frame := parser.parse('root = TextContent("" + @Count([' + pair[0] + ']))')
+		_expect(frame.root.props.text, pair[1], pair[0])
+	var input := parser.parse('root = Input("q", null, null, null, $q = prefix + $value)\nprefix = "pre-"')
+	var restored := Runtime.new()
+	restored.load_source(Serializer.serialize(input.root, parser.library))
+	var field := Model.Field.new("q", "input", restored.frame.root.props.value)
+	restored.write_field(field, "Ada")
+	_expect(restored.frame.state.get("$q"), "pre-Ada", "serialized assignment keeps its dependency")
+	_expect(restored.frame.state.has("$value"), false, "edit value is local")
+	var fraction := parser.parse('root = TextContent("" + (1 / 7))')
+	_expect(fraction.root.props.text, "0.14285714285714285", "round the original fraction")
+	var filtered := parser.parse('root = TextContent("" + @Count(@Filter([1,2], "", "+", 1)))')
+	_expect(filtered.root.props.text, "0", "unsupported filter operator")
+	var malformed := parser.parse('root = Stack([bad, TextContent("OK")])\nbad = TextContent(+)')
+	_expect(malformed.root.props.children.size(), 1, "malformed sibling omitted")
+	_expect(malformed.errors.any(func(error: Dictionary) -> bool:
+		return error.code == "parse-exception" and error.get("statementId") == "bad"), true,
+		"malformed statement identified")
 
 
 func _stale_query() -> void:
