@@ -360,17 +360,17 @@ fake transports, and loopback sockets. [Godot tests workflow](.github/workflows/
 | OpenUI Lang 1.0 level 1 | 59/59 |
 | Final batch equality across chunk partitions | 24/24 |
 | Level 2 runtime interactions | 12/12 |
-| Language regression tests | Unverified |
+| Language regression tests | 30/30 |
 | Level 2 native Control interactions | 12/12 |
-| Native field submission, selection, and rejected actions | Unverified |
-| Growing state names and event payloads | Unverified |
-| Native query loading, errors, retry, and edits | Unverified |
-| Native mutation during an unrelated edit | Unverified |
+| Native field submission, selection, and rejected actions | Passed |
+| Growing state names and event payloads | Passed |
+| Native query loading, errors, retry, and edits | Passed |
+| Native mutation during an unrelated edit | Passed |
 | Published ticket tracker mutation failure | Passed |
 | View state and stored-message round trip | Passed |
 | Native streaming, discarded defaults, and Markdown links | 30/30 |
 | Streamed bundled examples | 6/6 |
-| Standalone native component signatures | Unverified |
+| Standalone native component signatures | 84/84 |
 | SSE client with fake transport | 15/15 |
 | SSE client over loopback sockets | 4/4 |
 | LibrarySpec prompt generation and upstream byte parity | 6/6 |
@@ -380,7 +380,7 @@ fake transports, and loopback sockets. [Godot tests workflow](.github/workflows/
 | Native Callout auto-dismiss | 3/3 |
 | Native table | 6/6 |
 | Native date picker | 7/7 |
-| Custom components, functions, and actions | Unverified |
+| Custom components, functions, and actions | 44/44 |
 | Bundled themes and custom overrides | 5/5 |
 | Native Stack layout | 4/4 |
 
