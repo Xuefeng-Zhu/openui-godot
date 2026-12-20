@@ -6,6 +6,7 @@ const View = preload("../addons/openui/render/openui_view.gd")
 const Library = preload("../addons/openui/lang/openui_library_spec.gd")
 const Model = preload("../addons/openui/lang/openui_model.gd")
 const Samples = preload("view_samples.gd")
+const Summary = preload("native_summary.gd")
 const CHILD_RUN := "--streaming-test-child"
 
 var _library: Library
@@ -532,9 +533,15 @@ func _check_examples() -> int:
 			view.flush_pending_render()
 		var frame := view.end()
 		await process_frame
-		passed += _expect(view.control_for(frame.entry) != null and frame.errors.is_empty(),
-			"%s: %s" % [example.get_slice("\n", 0), frame.errors])
+		var streamed := Summary.text(view.control_for(frame.entry))
 		view.free()
+		var batch := _mount()
+		batch.set_response(source)
+		await process_frame
+		var direct := Summary.text(batch.control_for(frame.entry))
+		batch.free()
+		passed += _expect(not streamed.is_empty() and streamed == direct and frame.errors.is_empty(),
+			"%s: %s\nstreamed:\n%s\nbatch:\n%s" % [example.get_slice("\n", 0), frame.errors, streamed, direct])
 	return passed
 
 
@@ -545,8 +552,24 @@ const CAPTION_SAMPLES := ["Col", "Series", "Slice", "ScatterSeries", "Point", "S
 
 func _sample_control(view: View, kind: String) -> bool:
 	var control := view.control_for("root")
-	if control == null:
-		return false
+	return control != null and _has_fragments(control, kind) and _sample_shape(view, control, kind)
+
+
+## Requires each expected fragment of the native summary, in order.
+func _has_fragments(control: Control, kind: String) -> bool:
+	var fragments: Array = Samples.EXPECTED.get(kind, [])
+	var summary := Summary.text(control)
+	var at := 0
+	for fragment: String in fragments:
+		var found := summary.find(fragment, at)
+		if found < 0:
+			printerr("FAIL %s: missing %s in\n%s" % [kind, fragment.c_escape(), summary])
+			return false
+		at = found + fragment.length()
+	return not fragments.is_empty()
+
+
+func _sample_shape(view: View, control: Control, kind: String) -> bool:
 	match kind:
 		"Button": return control is Button and control.text == "Save"
 		"Input": return control is LineEdit and control.placeholder_text == "Full name"
