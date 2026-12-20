@@ -17,6 +17,8 @@ const Palette = preload("../theme/openui_theme.gd")
 const Markdown = preload("openui_markdown.gd")
 const Controls = preload("openui_controls.gd")
 const Table = preload("openui_table.gd")
+const FormPolicy = preload("openui_form_policy.gd")
+const Transient = preload("openui_transient_state.gd")
 const LIVE_COMPONENTS := ["AccordionItem", "Callout", "Modal"]
 
 ## Receives the runtime's continue_conversation, open_url, and custom events.
@@ -475,14 +477,9 @@ func _visit(element: Model.Element, key: String, parent: Control, scope: String,
 	elif item.body != null:
 		_children(item, key)
 	if element.type == "Callout":
-		_update_callout(item, key)
+		Transient.update_callout(item, runtime, _dismiss_callout.bind(key))
 	elif element.type == "Modal":
-		var open: Variant = runtime.read(element.props.get("open"))
-		var requested: bool = open if open is bool else (open is String and open == "true")
-		if not requested:
-			item.extra.erase("dismissed")
-		item.control.configure(str(element.props.get("title", "")), str(element.props.get("size", "md")),
-			requested and not item.extra.get("dismissed", false))
+		Transient.update_modal(item, runtime)
 	# Showing a hidden page selects it and steals focus from the active tab.
 	if parent is TabContainer:
 		parent.set_tab_title(index, str(element.props.get("trigger", "…")))
@@ -654,23 +651,7 @@ func _activate(key: String) -> void:
 
 
 func _validates(item: Item, plan: Variant) -> bool:
-	if item.element.type == "Button":
-		# Only primary buttons submit their form, as in the reference Button.
-		if item.element.props.get("variant", "primary") != "primary":
-			return false
-		if plan is Model.Action and plan.steps.size() == 1 and plan.steps[0].name == "ToAssistant" \
-				and item.element.statement_id in cancel_button_ids:
-			return false
-	if plan is Model.Action:
-		for step: Model.Step in plan.steps:
-			if step.name == "Run":
-				var target: Dictionary = runtime.frame.statements.get(step.args[0], {})
-				if target.get("kind") == "mutation":
-					return true
-			elif step.name not in ["Set", "Reset", "OpenUrl"]:
-				return true
-		return false
-	return not plan is Dictionary or plan.get("type") not in ["open_url", "cancel"]
+	return FormPolicy.validates(item, plan, runtime.frame.statements, cancel_button_ids)
 
 
 func _edit(value: Variant, key: String) -> void:
@@ -682,50 +663,17 @@ func _edit(value: Variant, key: String) -> void:
 			return
 		runtime.write_field(item.field, value, item.scope)
 	elif item.element.type == "Modal":
-		var binding: Variant = item.element.props.get("open")
-		if binding is Model.Binding:
-			if not binding.pending:
-				runtime.set_state(binding.name, value)
-		else:
-			item.extra.dismissed = true
-			item.control.set_open(false)
-
-
-func _update_callout(item: Item, key: String) -> void:
-	var binding: Variant = item.element.props.get("visible", true)
-	var value: Variant = runtime.read(binding)
-	var timer: Timer = item.extra.get("dismiss_timer")
-	if binding is Model.Binding:
-		item.shell.visible = value if value is bool else (value is String and value == "true")
-		if item.shell.visible:
-			if timer == null:
-				timer = Timer.new()
-				timer.one_shot = true
-				item.control.add_child(timer)
-				timer.timeout.connect(_dismiss_callout.bind(key))
-				item.extra.dismiss_timer = timer
-			if timer.is_stopped() or item.extra.get("dismiss_binding") != binding.name:
-				item.extra.dismiss_binding = binding.name
-				timer.start(3.0)
-			return
-	else:
-		item.shell.visible = bool(value)
-	if timer != null:
-		timer.stop()
+		Transient.close_modal(item, runtime, value)
 
 
 func _dismiss_callout(key: String) -> void:
 	var item: Item = _items.get(key)
 	if item != null:
-		runtime.set_state(item.extra.dismiss_binding, false)
+		Transient.dismiss_callout(item, runtime)
 
 
 func _reset_transient_controls() -> void:
-	for item: Item in _items.values():
-		item.extra.erase("dismissed")
-		var timer: Timer = item.extra.get("dismiss_timer")
-		if timer != null:
-			timer.stop()
+	Transient.reset(_items.values())
 
 
 func _open_link(meta: Variant, key: String) -> void:

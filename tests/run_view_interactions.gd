@@ -6,6 +6,9 @@ const Library = preload("../addons/openui/lang/openui_library_spec.gd")
 const View = preload("../addons/openui/render/openui_view.gd")
 const Provider = preload("../addons/openui/lang/openui_tool_provider.gd")
 const Source = preload("../addons/openui/lang/openui_source.gd")
+const Model = preload("../addons/openui/lang/openui_model.gd")
+const Item = preload("../addons/openui/render/openui_render_item.gd")
+const FormPolicy = preload("../addons/openui/render/openui_form_policy.gd")
 
 # https://www.openui.com/docs/openui-lang/queries-mutations#complete-example
 const TICKETS := """
@@ -61,6 +64,7 @@ func _run() -> void:
 	signal_failures.append_array(await _check_query_and_mutation_validation())
 	signal_failures.append_array(_check_rejected_custom_actions())
 	signal_failures.append_array(_check_signup_and_bindings())
+	signal_failures.append_array(_check_form_policy())
 	for failure: String in signal_failures:
 		printerr("FAIL native field signals: ", failure)
 	print("OpenUI native field signals: ", "passed" if signal_failures.is_empty() else "failed")
@@ -535,6 +539,32 @@ write = Mutation("save", {})
 		await view.runtime.wait_idle()
 		Suite.compare(["lookup", "lookup", "save"], calls, "mutation runs with valid name", failures)
 	view.free()
+	return failures
+
+
+func _check_form_policy() -> Array[String]:
+	var failures: Array[String] = []
+	var statements := {"write": {"kind": "mutation"}, "lookup": {"kind": "query"}}
+	var send := Model.Action.new([Model.Step.new("ToAssistant", ["Send"])])
+	var cases := [
+		["Button", {}, send, [], true, "primary ToAssistant"],
+		["Button", {"variant": "secondary"}, send, [], false, "secondary ToAssistant"],
+		["Button", {"variant": "tertiary"}, Model.Action.new([Model.Step.new("Run", ["write"])]), [], false,
+			"tertiary mutation"],
+		["Button", {}, send, ["btn"], false, "exempt primary"],
+		["Button", {"label": "Cancel"}, Model.Action.new([Model.Step.new("ToAssistant", ["Cancel"])]), [], true,
+			"primary Cancel label"],
+		["Button", {}, Model.Action.new([Model.Step.new("Run", ["write"])]), [], true, "primary mutation"],
+		["Button", {}, Model.Action.new([Model.Step.new("Run", ["lookup"]), Model.Step.new("Set", ["$a", 1])]), [],
+			false, "query and Set"],
+		["Button", {}, Model.Action.new([Model.Step.new("Copy", [])]), [], true, "custom action"],
+		["ListItem", {"variant": "secondary"}, send, [], true, "non-Button ToAssistant"],
+		["Button", {}, {"type": "open_url"}, [], false, "legacy open_url"],
+	]
+	for entry: Array in cases:
+		var item := Item.new("btn")
+		item.element = Model.Element.new(entry[0], entry[1], "btn")
+		Suite.compare(entry[4], FormPolicy.validates(item, entry[2], statements, entry[3]), entry[5], failures)
 	return failures
 
 
