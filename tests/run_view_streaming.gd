@@ -55,6 +55,7 @@ func _run() -> void:
 	retained += _check_recovered_edits()
 	retained += _check_sparse_tables()
 	retained += await _check_card_actions()
+	retained += await _check_card_contexts()
 	streaming += _check_missing_operand()
 	streaming += _check_reused_text()
 	streaming += _check_equivalent_subtrees()
@@ -62,7 +63,7 @@ func _run() -> void:
 	var examples: int = await _check_examples()
 	var signatures: int = await _check_signatures()
 	var status := Suite.report("OpenUI native streaming and links", streaming, 30, 30)
-	status |= Suite.report("OpenUI retained native controls", retained, 11, 11)
+	status |= Suite.report("OpenUI retained native controls", retained, 16, 16)
 	status |= Suite.report("OpenUI nullable native lists", nullable, 7, 7)
 	var example_count: int = _library.document.promptOptions.examples.size()
 	status |= Suite.report("OpenUI bundled examples", examples, example_count, 6)
@@ -543,6 +544,40 @@ func _check_card_actions() -> int:
 			and '"itemIndex":1' in events[0].params.context and '"itemId":"y"' in events[0].params.context
 			and view.control_for("root").get_child_count() == 2, "one contextual event per activation")
 	view.free()
+	return passed
+
+
+const CARD_CONTEXTS := {
+	'SnippetCardBlock([a, a],"grid",true,@ToAssistant("Pick"))\na = SnippetCardItem("s1", IconText(Icon("check"), null, null, "Ready", "All set"), Text("text", "42"))':
+		'{"itemIndex":0,"itemId":"s1","itemTitle":"Ready","itemSubtitle":"All set","itemValue":"42"}',
+	'OverviewCardBlock([a, a],"grid",true,@ToAssistant("Pick"))\na = OverviewCardItem("o1", Text("text", "Stock", "In units"), MetricIndicatorInline("42"))':
+		'{"itemIndex":0,"itemId":"o1","itemTitle":"Stock","itemSubtitle":"In units","itemMetricValue":"42"}',
+	'CompositeCardBlock([a, a],"grid",true,@ToAssistant("Pick"))\na = CompositeCardItem("c1", ImageText("https://example.org/a.jpg", "Oak photo", "Oak", "North park"), [Text("text", "A"), Text("text", "B")], {price: BoldText("number", "$5"), button: Button("Visit")})':
+		'{"itemIndex":0,"itemId":"c1","itemHeaderTitle":"Oak","itemHeaderSubtitle":"North park","itemHeaderAlt":"Oak photo","itemBodyCount":2,"itemFooterPrice":"$5","itemFooterButtonLabel":"Visit"}',
+	'VisualCardBlock([a, a],"grid",true,@ToAssistant("Pick"))\na = VisualCardItem(BoldText("text", "Oak", "Tall"), "v1", "https://example.org/oak.jpg", Tag("New"), "Oak tree")':
+		'{"itemIndex":0,"itemId":"v1","itemTag":"New","itemBody":"Oak","itemBodySubtext":"Tall","itemBgImageSrc":"https://example.org/oak.jpg","itemBgImageAlt":"Oak tree"}',
+	'ContextCardBlock([a, a],"grid",true,@ToAssistant("Pick"))\na = ContextCardItem("x", Tag("Hot"), "Body", "gray")':
+		'{"itemIndex":0,"itemId":"x","itemTitle":"Hot","itemBody":"Body","itemBgColor":"gray"}',
+}
+
+
+func _check_card_contexts() -> int:
+	var passed := 0
+	for source: String in CARD_CONTEXTS:
+		var view := _mount()
+		var events: Array = []
+		view.action.connect(func(event: Dictionary) -> void: events.append(event))
+		view.set_response("root = " + source)
+		await process_frame
+		var cards := view.control_for("root").find_children("*", "Button", true, false) \
+			.filter(func(button: Button) -> bool: return button.tooltip_text == "Select card 1")
+		if cards.size() == 1:
+			cards[0].pressed.emit()
+			await process_frame
+		var context: String = events[0].params.get("context", "") if events.size() == 1 else ""
+		passed += _expect(context == "Selected item: " + CARD_CONTEXTS[source],
+			"%s context: %s" % [source.get_slice("(", 0), context])
+		view.free()
 	return passed
 
 

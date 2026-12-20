@@ -176,23 +176,70 @@ static func configure_card(item: Item, index: int, clickable: bool, final: bool,
 		button.tooltip_text = "Select card %d" % (index + 1)
 
 
-static func card_action(item: Item, plan: Variant) -> Variant:
+## Builds the selected card's context with the keys each reference block sends.
+static func card_context(item: Item) -> Dictionary:
 	var props := item.element.props
-	var context := {"itemIndex": item.extra.card_index}
-	for key: String in ["id", "title", "body", "bgColor", "bgImageSrc", "bgImageAlt"]:
-		if props.has(key):
-			var value: Variant = props[key]
-			if key == "title" and value is Model.Element:
-				value = value.props.get("text", "")
-			if value is String:
-				context["item" + key.left(1).to_upper() + key.substr(1)] = value
+	var context := {"itemIndex": item.extra.card_index, "itemId": props.get("id")}
+	match item.element.type:
+		"SnippetCardItem":
+			context.itemTitle = _string_prop(props.get("lhs"), ["title"])
+			context.itemSubtitle = _string_prop(props.get("lhs"), ["subtitle"])
+			context.itemValue = _string_prop(props.get("rhs"), ["value"])
+		"OverviewCardItem":
+			var bottom: Variant = props.get("bottom")
+			context.itemTitle = _string_prop(props.get("top"), ["title", "value"])
+			context.itemSubtitle = _string_prop(props.get("top"), ["subtitle", "subtext"])
+			context.itemMetricValue = bottom.props.get("value") if bottom is Model.Element else null
+		"CompositeCardItem":
+			var header: Variant = props.get("header")
+			var body: Variant = props.get("body")
+			var footer: Dictionary = props.get("footer") if props.get("footer") is Dictionary else {}
+			var price: Variant = footer.get("price")
+			var button: Variant = footer.get("button")
+			context.itemHeaderTitle = _string_prop(header, ["title", "value"])
+			context.itemHeaderSubtitle = _string_prop(header, ["subtitle", "subtext"])
+			context.itemHeaderAlt = _string_prop(header, ["alt"])
+			context.itemBodyCount = body.size() if body is Array else 0
+			context.itemFooterPrice = price.props.get("value") if price is Model.Element else null
+			context.itemFooterButtonLabel = button.props.get("label") if button is Model.Element else null
+		"VisualCardItem":
+			var body: Variant = props.get("body")
+			var tag: Variant = props.get("tag")
+			context.itemTag = tag.props.get("text") if tag is Model.Element else null
+			context.itemBody = body.props.get("value") if body is Model.Element else null
+			context.itemBodySubtext = body.props.get("subtext") if body is Model.Element else null
+			context.itemBgImageSrc = props.get("bgImageSrc")
+			context.itemBgImageAlt = props.get("bgImageAlt")
+		"ContextCardItem":
+			var title: Variant = props.get("title")
+			context.itemTitle = title.props.get("text", "") if title is Model.Element else (title if title is String else "")
+			context.itemBody = props.get("body")
+			context.itemBgColor = props.get("bgColor")
+			context.itemBgImageSrc = props.get("bgImageSrc")
+			context.itemBgImageAlt = props.get("bgImageAlt")
+	for key: String in context.keys():
+		if context[key] == null:
+			context.erase(key)
+	return context
+
+
+static func _string_prop(node: Variant, keys: Array) -> Variant:
+	if node is Model.Element:
+		for key: String in keys:
+			if node.props.get(key) is String:
+				return node.props[key]
+	return null
+
+
+static func card_action(item: Item, plan: Variant) -> Variant:
+	var context := card_context(item)
 	if plan is Dictionary:
 		var legacy: Dictionary = plan.duplicate(true)
 		legacy.params = legacy.params.merged(context, true) if legacy.get("params") is Dictionary else context
 		return legacy
 	if not plan is Model.Action:
 		return null
-	var suffix := "Selected item: " + JSON.stringify(context)
+	var suffix := "Selected item: " + JSON.stringify(context, "", false)
 	var steps: Array = []
 	for step: Model.Step in plan.steps:
 		if step.name != "ToAssistant":
