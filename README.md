@@ -369,12 +369,12 @@ then run a suite with `godot --headless --path . --script res://tests/run_confor
 The workflow runs all twelve `tests/run_*.gd` scripts. They use local fixtures,
 fake transports, and loopback sockets. [Godot tests workflow](.github/workflows/test.yml)
 
-| Suite | Godot 4.3 at `0a19e04` |
+| Suite | Godot 4.3 at `515bf01` |
 | --- | ---: |
 | OpenUI Lang 1.0 level 1 | 59/59 |
 | Final batch equality across chunk partitions | 24/24 |
 | Level 2 runtime interactions | 12/12 |
-| Language regression tests | 30/30 |
+| Language regression tests | 32/32 |
 | Level 2 native Control interactions | 12/12 |
 | Native field submission, selection, and rejected actions | Passed |
 | Growing state names and event payloads | Passed |
@@ -383,8 +383,10 @@ fake transports, and loopback sockets. [Godot tests workflow](.github/workflows/
 | Published ticket tracker mutation failure | Passed |
 | View state and stored-message round trip | Passed |
 | Native streaming, discarded defaults, and Markdown links | 30/30 |
-| Streamed bundled examples | 6/6 |
-| Standalone native component signatures | 84/84 |
+| Retained native controls, creation-time props, and card context | 16/16 |
+| Nullable native lists | 7/7 |
+| Streamed bundled examples match batch output | 6/6 |
+| Standalone native component signatures and rendered props | 84/84 |
 | SSE client with fake transport | 15/15 |
 | SSE client over loopback sockets | 4/4 |
 | LibrarySpec prompt generation and upstream byte parity | 6/6 |
@@ -394,6 +396,7 @@ fake transports, and loopback sockets. [Godot tests workflow](.github/workflows/
 | Native Callout auto-dismiss | 3/3 |
 | Native table | 6/6 |
 | Native date picker | 7/7 |
+| Native buttons | 6/6 |
 | Custom components, functions, and actions | 44/44 |
 | Bundled themes and custom overrides | 5/5 |
 | Native Stack layout | 4/4 |
@@ -432,7 +435,7 @@ benchmark excludes frame waits, layout, network I/O, and GPU drawing.
 | Text and actions | Markdown, code, headings, callouts, tags, icons, metrics, buttons, and follow-ups | Markdown covers headings, emphasis, lists, code, and links. Icons use a small glyph map. |
 | Forms | Native inputs and selections, scoped validation, and keyboard-operated calendars for single dates and ranges | Option cards render as text choices. |
 | Tables and lists | Tabular grids with ten rows per page and embedded Controls, editable grid cells, and key/value rows | Read-only table columns share a grid and use basic text and number alignment. |
-| Images and cards | HTTP(S) PNG, JPEG, and WebP, image grids, and bundled card variants | Image gallery modal previews and some whole-card actions are pending. |
+| Images and cards | HTTP(S) PNG, JPEG, and WebP, image grids, and bundled card variants | Image gallery modal previews are pending. |
 | Charts | Bar, horizontal and stacked bar, line, area, pie, radial, radar, and scatter | Natural interpolation uses straight segments. Scatter uses x and y only. |
 | Custom components | Registered factories build native Controls from evaluated LibrarySpec props. The generated prompt includes their signatures. | An optional update method retains the Control across prop changes. |
 
