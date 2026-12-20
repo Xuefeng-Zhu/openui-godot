@@ -4,6 +4,8 @@ Renderer `0.2.0` (`fe4d422`) · Host Godot `4.3.stable.official.77dcf97d8` (Linu
 
 Each row records the result of a specific behavior check. The recorded run at `fe4d422` included a clean project import, every offline suite, and the CI log guard self-test. Focused runs at `1e15f64` also checked the documented signup example, final stream parity against the reference implementation, and installation into a blank project.
 
+IDs are stable labels, so later checks never renumber earlier ones. Missing numbers, such as C3 and C5, have never had a row or a recorded result in this file, so no check was dropped. C16, C25 and C28 appear only under [Known upstream limitations](#known-upstream-limitations).
+
 | ID | Behavior | Test file | Status |
 |---|---|---|---|
 | C1 | OpenUI 1.0 program and mounted interaction fixtures | [Programs](tests/run_conformance.gd), [runtime](tests/run_interactions.gd), [native controls](tests/run_view_interactions.gd) | Pass |
