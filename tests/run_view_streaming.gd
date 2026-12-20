@@ -7,6 +7,8 @@ const Library = preload("../addons/openui/lang/openui_library_spec.gd")
 const Model = preload("../addons/openui/lang/openui_model.gd")
 const Samples = preload("view_samples.gd")
 const Summary = preload("native_summary.gd")
+const Controls = preload("../addons/openui/render/openui_controls.gd")
+const Item = preload("../addons/openui/render/openui_render_item.gd")
 const CHILD_RUN := "--streaming-test-child"
 
 var _library: Library
@@ -49,6 +51,7 @@ func _run() -> void:
 	var nullable := _check_nullable_lists()
 	var retained := await _check_tab_focus()
 	retained += _check_separators()
+	retained += _check_creation_props()
 	retained += _check_recovered_edits()
 	retained += _check_sparse_tables()
 	retained += await _check_card_actions()
@@ -59,7 +62,7 @@ func _run() -> void:
 	var examples: int = await _check_examples()
 	var signatures: int = await _check_signatures()
 	var status := Suite.report("OpenUI native streaming and links", streaming, 30, 30)
-	status |= Suite.report("OpenUI retained native controls", retained, 10, 10)
+	status |= Suite.report("OpenUI retained native controls", retained, 11, 11)
 	status |= Suite.report("OpenUI nullable native lists", nullable, 7, 7)
 	var example_count: int = _library.document.promptOptions.examples.size()
 	status |= Suite.report("OpenUI bundled examples", examples, example_count, 6)
@@ -443,6 +446,26 @@ func _check_separators() -> int:
 		matches = matches and final.summary() == batch.summary() and view.control_for("root") is VSeparator
 	view.free()
 	return _expect(matches, "vertical separator matches batch at every split")
+
+
+func _check_creation_props() -> int:
+	var view := _mount()
+	view.set_response('root = Stack([rule, save])\nrule = Separator()\nsave = Button("Save")')
+	var first_rule := view.control_for("rule")
+	var save := view.control_for("save")
+	var rule_item: Item = view._by_id["rule"]
+	var vertical := Model.Element.new("Separator", {"orientation": "vertical"}, "rule")
+	var relabeled := Model.Element.new("Button", {"label": "Store"}, "save")
+	var reported := Controls.needs_rebuild(rule_item, vertical) \
+		and not Controls.needs_rebuild(view._by_id["save"], relabeled) \
+		and not Controls.needs_rebuild(rule_item, Model.Element.new("Separator", {"orientation": "horizontal"}, "rule"))
+	view.begin_edit()
+	view.push('root = Stack([rule, save])\nrule = Separator("vertical")\nsave = Button("Store")')
+	view.end()
+	var rebuilt: bool = first_rule is HSeparator and view.control_for("rule") is VSeparator \
+		and view.control_for("save") == save and save.text == "Store"
+	view.free()
+	return _expect(reported and rebuilt, "creation-time props rebuild only the affected control")
 
 
 func _check_recovered_edits() -> int:

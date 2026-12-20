@@ -430,8 +430,7 @@ func _visit(element: Model.Element, key: String, parent: Control, scope: String,
 				return
 			element = item.element
 			custom = builders.has(element.type)
-	elif item.element != null and (item.element.type != element.type or (
-			element.type == "Separator" and (item.control is VSeparator) != (element.props.get("orientation") == "vertical"))):
+	elif Controls.needs_rebuild(item, element):
 		item.clear()
 	item.element = element
 	item.scope = str(element.props.get("name", "")) if element.type == "Form" else scope

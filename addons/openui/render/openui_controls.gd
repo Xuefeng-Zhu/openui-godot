@@ -26,7 +26,31 @@ const BUTTON_STYLES := [&"normal", &"hover", &"pressed", &"disabled"]
 const LITERAL_TEXT := "#text"
 
 
+## Returns the props that decide which native class is built. Later frames that
+## change them need a new Control instead of an update.
+static func creation_key(element: Model.Element) -> Variant:
+	match element.type:
+		"Separator":
+			return "vertical" if element.props.get("orientation") == "vertical" else "horizontal"
+	return null
+
+
+## Reports whether the Control built for the item's element cannot show the next element.
+static func needs_rebuild(item: Item, element: Model.Element) -> bool:
+	if item.element == null:
+		return false
+	if item.element.type != element.type:
+		return true
+	return item.control != null and item.extra.get("creation_key") != creation_key(element)
+
+
 static func create(item: Item, activate: Callable, edit: Callable, open_link: Callable) -> void:
+	_create(item, activate, edit, open_link)
+	if item.control != null:
+		item.extra.creation_key = creation_key(item.element)
+
+
+static func _create(item: Item, activate: Callable, edit: Callable, open_link: Callable) -> void:
 	if Fields.TYPES.has(item.element.type):
 		Fields.create(item, activate, edit)
 		return
@@ -61,7 +85,7 @@ static func create(item: Item, activate: Callable, edit: Callable, open_link: Ca
 			if item.element.type == "FormControl":
 				heading(item, box, "caption")
 		"Separator":
-			item.mount(VSeparator.new() if item.element.props.get("orientation") == "vertical" else HSeparator.new())
+			item.mount(VSeparator.new() if creation_key(item.element) == "vertical" else HSeparator.new())
 		"ProgressBar":
 			item.mount(ProgressBar.new())
 		_:
