@@ -7,7 +7,7 @@ Each row records the result of a specific behavior check. The recorded run at `f
 | ID | Behavior | Test file | Status |
 |---|---|---|---|
 | C1 | OpenUI 1.0 program and mounted interaction fixtures | [Programs](tests/run_conformance.gd), [runtime](tests/run_interactions.gd), [native controls](tests/run_view_interactions.gd) | Pass |
-| C2 | Primary and secondary submissions validate required fields while Cancel, Reset and query refresh remain available | [Native interactions](tests/run_view_interactions.gd) | Pass |
+| C2 | Primary submissions validate required fields while secondary buttons, Reset and query refresh remain available | [Native interactions](tests/run_view_interactions.gd) | Pass |
 | C4 | Assignment bindings read the target variable and transform field edits using `$value` | [Native interactions](tests/run_view_interactions.gd) | Pass |
 | C6 | Rejected actions do nothing and omitted actions use the button default | [Native interactions](tests/run_view_interactions.gd) | Pass |
 | C7 | Component properties are opaque to member access, indexing and pluck | [Language tests](tests/run_language_tests.gd) | Pass |

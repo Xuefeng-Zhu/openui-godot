@@ -162,12 +162,12 @@ query runs. Hosts can inspect `view.runtime.query_status(name)` and call
 
 ## Form actions and binding expressions
 
-Submit buttons validate the fields in their form, including secondary buttons.
-A button labeled `Cancel` can send a single `@ToAssistant("Cancel")` or a
-message starting with `Cancel `, such as `Cancel sign up`, without validation.
-For another label or language, add its statement ID to
-`view.cancel_button_ids`. This exemption applies only to a single
-`@ToAssistant` step.
+Primary buttons, the default variant, validate the fields in their form before
+an action that sends `@ToAssistant`, runs a mutation, or calls a custom action.
+Secondary and tertiary buttons never validate, so a `Back` or `Cancel` button
+fires with empty required fields. To exempt a primary button, add its
+statement ID to `view.cancel_button_ids`. This exemption applies only to a
+single `@ToAssistant` step.
 
 A field can bind directly to a variable or use an assignment expression.
 For example, `Input("q", null, null, null, $q = "prefix-" + $value)` reads

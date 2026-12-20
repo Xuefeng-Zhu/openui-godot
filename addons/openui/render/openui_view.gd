@@ -43,7 +43,8 @@ class QueryStatusRow extends PanelContainer:
 
 ## Register tool Callables here. Set library and functions before the first response.
 var tools: Provider = Provider.new()
-## Named buttons that cancel via a single ToAssistant step without submitting the form.
+## Primary buttons that send a single ToAssistant step without validating their form.
+## Secondary and other non-primary buttons never validate.
 var cancel_button_ids: Array[String] = []
 var library: Library
 var functions: Dictionary = {}
@@ -653,12 +654,14 @@ func _activate(key: String) -> void:
 
 
 func _validates(item: Item, plan: Variant) -> bool:
+	if item.element.type == "Button":
+		# Only primary buttons submit their form, as in the reference Button.
+		if item.element.props.get("variant", "primary") != "primary":
+			return false
+		if plan is Model.Action and plan.steps.size() == 1 and plan.steps[0].name == "ToAssistant" \
+				and item.element.statement_id in cancel_button_ids:
+			return false
 	if plan is Model.Action:
-		if item.element.type == "Button" and plan.steps.size() == 1 and plan.steps[0].name == "ToAssistant":
-			var message: String = plan.steps[0].args[0]
-			if item.element.statement_id in cancel_button_ids or (item.element.props.get("label") == "Cancel"
-					and (message == "Cancel" or message.begins_with("Cancel "))):
-				return false
 		for step: Model.Step in plan.steps:
 			if step.name == "Run":
 				var target: Dictionary = runtime.frame.statements.get(step.args[0], {})
